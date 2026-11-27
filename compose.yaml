@@ -1,0 +1,44 @@
+name: ihc-wsi
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ihc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ihc}
+      POSTGRES_DB: ihc
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ihc -d ihc"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      IHC_DATABASE_URL: postgresql+psycopg://ihc:${POSTGRES_PASSWORD:-ihc}@db:5432/ihc
+    volumes:
+      # Slides on disk that can be registered without upload (read-only).
+      - ${IHC_DATA_DIR:-./data}:/data:ro
+      # Uploaded slides and thumbnails.
+      - storage:/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${IHC_PORT:-8088}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  storage:
