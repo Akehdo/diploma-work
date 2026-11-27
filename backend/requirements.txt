@@ -1,0 +1,10 @@
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+SQLAlchemy==2.1.9
+pydantic-settings==2.16.3
+openslide-python==1.4.7
+openslide-bin==4.0.1.2
+Pillow==13.0.0
+
+# PostgreSQL driver (used in Docker; SQLite needs nothing extra)
+psycopg[binary]==3.3.9

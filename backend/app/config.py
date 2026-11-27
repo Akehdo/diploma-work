@@ -1,0 +1,49 @@
+"""Application settings, read from environment variables with the IHC_ prefix."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="IHC_", env_file=".env", extra="ignore")
+
+    # Uploaded slides, thumbnails and the default SQLite database live here.
+    storage_dir: Path = REPO_ROOT / "storage"
+    # Slides that already exist on the server can be registered from this
+    # directory without copying (e.g. the HER2match dataset).
+    library_dir: Path = REPO_ROOT / "data"
+    # SQLite by default for local development; PostgreSQL in deployment, e.g.
+    # postgresql+psycopg://ihc:ihc@localhost:5432/ihc
+    database_url: str | None = None
+
+    max_upload_bytes: int = 20 * 1024**3
+    slide_cache_size: int = 16
+    tile_size: int = 254
+    tile_overlap: int = 1
+    tile_quality: int = 80
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    @property
+    def slides_dir(self) -> Path:
+        return self.storage_dir / "slides"
+
+    @property
+    def thumbnails_dir(self) -> Path:
+        return self.storage_dir / "thumbnails"
+
+    @property
+    def resolved_database_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        return f"sqlite:///{(self.storage_dir / 'app.db').as_posix()}"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
