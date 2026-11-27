@@ -1,0 +1,18 @@
+# dataset and runtime data
+/data/
+/storage/
+.env
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# local tooling
+.claude/
