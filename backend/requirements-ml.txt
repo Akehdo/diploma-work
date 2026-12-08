@@ -1,0 +1,9 @@
+# Dataset preparation, training and evaluation (python -m ml ...).
+# CUDA 12.8 builds of PyTorch: the wheels bundle CUDA and cuDNN, only the
+# NVIDIA driver (>= 570) is needed on the machine.
+-r requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+# Writes the synthetic slides of `python -m ml mock`.
+tifffile==2026.11.26

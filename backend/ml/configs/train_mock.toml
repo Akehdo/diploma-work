@@ -1,0 +1,17 @@
+# Smoke test of the training pipeline on the fake dataset (CPU is fine).
+[data]
+patches_dir = "data/mock_her2match_patches"
+
+[model]
+backbone = "resnet18"
+pretrained = false
+
+[train]
+epochs = 2
+batch_size = 16
+early_stopping = 0
+device = "auto"
+num_workers = 0
+
+[output]
+runs_dir = "runs/mock"
