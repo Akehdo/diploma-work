@@ -92,6 +92,10 @@ npm --prefix frontend test
 | `IHC_DATABASE_URL` | SQLite в `storage/app.db` | Например `postgresql+psycopg://ihc:ihc@localhost:5432/ihc` (нужен `psycopg[binary]`) |
 | `IHC_MAX_UPLOAD_BYTES` | 20 ГБ | Ограничение размера загрузки |
 | `IHC_SLIDE_CACHE_SIZE` | 16 | Сколько слайдов держать открытыми |
+| `IHC_HER2_CHECKPOINT` | `models/her2.pt` | Чекпоинт HER2 для воркера (`runs/<версия>/best.pt`) |
+| `IHC_WORKER_DEVICE` | `auto` | `cuda` (без GPU воркер не стартует), `cpu` или `auto` |
+| `IHC_WORKER_BATCH_SIZE` | 64 | Патчей за батч инференса; отмена срабатывает между батчами |
+| `IHC_WORKER_POLL_SECONDS` | 2 | Как часто воркер проверяет очередь |
 
 ## Как добавить слайд
 
@@ -198,6 +202,24 @@ cd backend && ../.venv/bin/python -m ml check
 
 Проверить пайплайн целиком без GPU и без датасета можно на синтетических данных: `python -m ml mock --out ../data/mock_her2match`, `python -m ml prepare --config ml/configs/mock.toml --overwrite` и `python -m ml train --config ml/configs/train_mock.toml`.
 
+## Анализ ROI (HER2)
+
+Задание анализа создаётся на ROI: `POST /api/rois/{id}/analyses`. Геометрия и версия ROI копируются в задание, поэтому дальнейшие правки ROI на него не влияют. Очередь хранится в базе. Её разбирает воркер (`python -m ml worker`): он один раз загружает модель, нарезает ROI патчами с теми же размером и mpp, что при обучении, и прогоняет их батчами. После каждого батча воркер обновляет `patches_done` / `patches_total` и проверяет, не запросили ли отмену. Итог: балл слайда (argmax среднего вероятностей), вероятности классов, число патчей и карта предсказаний.
+
+Запуск вместе с приложением (модель в `models/her2.pt`):
+
+```powershell
+docker compose --profile worker up -d --build
+```
+
+```powershell
+docker compose -f compose.yaml -f compose.gpu.yaml --profile worker up -d --build
+```
+
+Вторая команда для машины с GPU. Без Docker из папки `backend`: `..\.venv\Scripts\python -m ml worker` (`--once` обработает очередь и завершится).
+
+Карта предсказаний: `GET /api/analyses/{id}/heatmap` отдаёт сетку в level 0 (`origin_x/y`, `step`, `cols`, `rows`) и `[col, row, p_0, p_1+, p_2+, p_3+]` по каждому патчу. `heatmap.png` отдаёт ту же сетку картинкой, по пикселю на патч, цвет по предсказанному классу: её растягивают на прямоугольник `origin + (cols, rows) * step` (в координатах просмотрщика вычесть `viewer_offset_x/y`).
+
 ## API
 
 | Метод | Путь | Описание |
@@ -212,6 +234,12 @@ cd backend && ../.venv/bin/python -m ml check
 | `GET` | `/api/slides/{id}/image_files/{level}/{col}_{row}.jpeg` | Тайл |
 | `GET` / `POST` | `/api/slides/{id}/rois` | Список / создание ROI |
 | `PUT` / `DELETE` | `/api/rois/{id}` | Изменение / удаление ROI |
+| `POST` | `/api/rois/{id}/analyses` | Поставить ROI в очередь анализа: `{"kind": "her2"}` |
+| `GET` | `/api/analyses?slide_id=&roi_id=&status=` | Список заданий |
+| `GET` / `DELETE` | `/api/analyses/{id}` | Статус, прогресс и результат / удаление |
+| `POST` | `/api/analyses/{id}/cancel` | Отмена (запущенное останавливается после текущего батча) |
+| `GET` | `/api/analyses/{id}/heatmap` | Карта предсказаний (JSON) |
+| `GET` | `/api/analyses/{id}/heatmap.png` | Карта предсказаний (PNG-оверлей) |
 
 ## Структура
 
@@ -220,12 +248,12 @@ backend/
   app/
     main.py          приложение FastAPI
     config.py        настройки (IHC_*)
-    db.py, models.py SQLAlchemy: Slide, Roi
+    db.py, models.py SQLAlchemy: Slide, Roi, AnalysisJob, AnalysisResult
     schemas.py       Pydantic-схемы API
     wsi.py           OpenSlide: открытие, кэш, превью, тайлы
     geometry.py      площадь, bbox, проверка границ
     patches.py       ROI -> сетка патчей, выбор уровня, отсев фона, чтение батчами
-    routers/         slides.py, rois.py
+    routers/         slides.py, rois.py, analyses.py
   ml/                python -m ml check | prepare | train | evaluate | mock
     her2match.py     CSV баллов, сплиты
     prepare_dataset.py  нарезка слайдов в патчи с манифестом
@@ -233,6 +261,7 @@ backend/
     model.py         бэкбоны torchvision, формат чекпоинта
     metrics.py       accuracy, macro-F1, QWK, матрица ошибок
     check_env.py     проверка GPU и датасета
+    worker.py        воркер заданий анализа: инференс HER2 по ROI
     mock_dataset.py  синтетический HER2match для разработки
     configs/         her2match.toml, train_her2.toml, mock.toml, train_mock.toml
   Dockerfile.ml      образ PyTorch + CUDA для ML
@@ -243,8 +272,10 @@ frontend/
     api.ts           клиент API, загрузка с прогрессом
     coords.ts        перевод координат просмотрщика <-> level 0
     components/      SlideList, SlideViewer
-compose.yaml         Docker: db, backend, frontend
+compose.yaml         Docker: db, backend, frontend, worker (профиль)
+compose.gpu.yaml     GPU для воркера анализа
 compose.ml.yaml      Docker: ML-пайплайн на GPU
+models/              чекпоинт для воркера, her2.pt (не в git)
 scripts/ml_pipeline.sh  сборка, проверка, нарезка и обучение одной командой
 IHC_slides/          слайды HER2match (не в git)
 data/                патчи и мок-данные (не в git)
@@ -255,5 +286,5 @@ storage/             загрузки, превью, SQLite (не в git)
 ## Дальше
 
 1. Обучить baseline HER2 на сервере и зафиксировать метрики.
-2. Инференс HER2 по ROI и карта предсказаний.
+2. Показ результата и карты предсказаний во фронтенде.
 3. Ki-67, затем ER и PR.
