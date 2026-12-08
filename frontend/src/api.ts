@@ -1,4 +1,4 @@
-import type { LibraryEntry, Roi, RoiInput, Slide } from "./types";
+import type { Analysis, Heatmap, LibraryEntry, Roi, RoiInput, Slide } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -41,6 +41,14 @@ export const api = {
     request<Roi>(`/api/slides/${slideId}/rois`, json("POST", roi)),
   updateRoi: (id: string, roi: RoiInput) => request<Roi>(`/api/rois/${id}`, json("PUT", roi)),
   deleteRoi: (id: string) => request<void>(`/api/rois/${id}`, { method: "DELETE" }),
+
+  createAnalysis: (roiId: string) =>
+    request<Analysis>(`/api/rois/${roiId}/analyses`, json("POST", { kind: "her2" })),
+  listAnalyses: (slideId: string) =>
+    request<Analysis[]>(`/api/analyses?slide_id=${encodeURIComponent(slideId)}`),
+  cancelAnalysis: (id: string) => request<Analysis>(`/api/analyses/${id}/cancel`, { method: "POST" }),
+  deleteAnalysis: (id: string) => request<void>(`/api/analyses/${id}`, { method: "DELETE" }),
+  getHeatmap: (id: string) => request<Heatmap>(`/api/analyses/${id}/heatmap`),
 
   dziUrl: (slideId: string) => `/api/slides/${slideId}/image.dzi`,
   thumbnailUrl: (slideId: string) => `/api/slides/${slideId}/thumbnail.jpg`,

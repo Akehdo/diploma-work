@@ -8,6 +8,9 @@ import {
 } from "@annotorious/openseadragon";
 import { api } from "../api";
 import { formatArea, isValidRing, roiToShape, shapeToRoi, type Shape } from "../coords";
+import { heatmapDataUrl, heatmapPlacement } from "../heatmap";
+import { isActive, useAnalyses } from "../useAnalyses";
+import AnalysisPanel, { type HeatmapView } from "./AnalysisPanel";
 import type { Roi, Slide } from "../types";
 
 type Tool = "pan" | "rectangle" | "polygon";
@@ -25,12 +28,16 @@ function toAnnotation(roi: Roi, slide: Slide): ImageAnnotation {
 export default function SlideViewer({ slideId }: { slideId: string }) {
   const container = useRef<HTMLDivElement>(null);
   const annoRef = useRef<OpenSeadragonAnnotator | null>(null);
+  const viewerRef = useRef<OpenSeadragon.Viewer | null>(null);
+  const overlayRef = useRef<HTMLImageElement | null>(null);
   const [slide, setSlide] = useState<Slide | null>(null);
   const [rois, setRois] = useState<Roi[]>([]);
   const [tool, setTool] = useState<Tool>("pan");
   const [error, setError] = useState<string | null>(null);
   const [cursor, setCursor] = useState<[number, number] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<HeatmapView>({ analysisId: null, mode: "class", opacity: 0.6 });
+  const { analyses, start, cancel, remove: removeAnalysis } = useAnalyses(slideId, setError);
 
   // Annotorious id -> server ROI id. A new shape keeps its temporary
   // Annotorious id; the promise lets an edit made before the first save
@@ -63,6 +70,7 @@ export default function SlideViewer({ slideId }: { slideId: string }) {
     });
     const anno = createOSDAnnotator(viewer, { drawingEnabled: false, drawingMode: "drag", style: ROI_STYLE });
     annoRef.current = anno;
+    viewerRef.current = viewer;
 
     const fail = (e: unknown) => !disposed && setError((e as Error).message);
     const upsert = (roi: Roi) =>
@@ -157,8 +165,50 @@ export default function SlideViewer({ slideId }: { slideId: string }) {
       anno.destroy();
       viewer.destroy();
       annoRef.current = null;
+      viewerRef.current = null;
+      overlayRef.current = null;
     };
   }, [slide]);
+
+  // Prediction map of the chosen analysis: an <img> overlay pinned to the
+  // slide (an overlay, not a second world item, keeps OSD in single-image
+  // mode for the cursor readout and Annotorious).
+  const hasResult = Boolean(analyses.find((a) => a.id === view.analysisId)?.result);
+  const opacityRef = useRef(view.opacity);
+  opacityRef.current = view.opacity;
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || !slide || !view.analysisId || !hasResult) return;
+    let disposed = false;
+    const img = document.createElement("img");
+    img.className = "heatmap-overlay";
+    img.alt = "";
+    img.style.opacity = String(opacityRef.current);
+    api
+      .getHeatmap(view.analysisId)
+      .then((heatmap) => {
+        if (disposed) return;
+        const p = heatmapPlacement(heatmap, slide.viewer_width);
+        img.src = heatmapDataUrl(heatmap, view.mode);
+        viewer.addOverlay({ element: img, location: new OpenSeadragon.Rect(p.x, p.y, p.width, p.height) });
+        overlayRef.current = img;
+      })
+      .catch((e) => !disposed && setError((e as Error).message));
+    return () => {
+      disposed = true;
+      viewer.removeOverlay(img);
+      overlayRef.current = null;
+    };
+  }, [slide, view.analysisId, view.mode, hasResult]);
+
+  useEffect(() => {
+    if (overlayRef.current) overlayRef.current.style.opacity = String(view.opacity);
+  }, [view.opacity]);
+
+  // The map of a deleted analysis disappears with it.
+  useEffect(() => {
+    if (view.analysisId && !analyses.some((a) => a.id === view.analysisId)) setView((v) => ({ ...v, analysisId: null }));
+  }, [analyses, view.analysisId]);
 
   // Drawing tool.
   useEffect(() => {
@@ -277,6 +327,14 @@ export default function SlideViewer({ slideId }: { slideId: string }) {
                 onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
               />
               <button className="link" onClick={() => focusRoi(roi)}>Показать</button>
+              <button
+                className="link"
+                disabled={analyses.some((a) => a.roi_id === roi.id && isActive(a))}
+                onClick={() => start(roi.id)}
+                title="Оценить HER2 в этой ROI"
+              >
+                HER2
+              </button>
               <button className="link danger" onClick={() => remove(roi)}>Удалить</button>
               <div className="muted small">
                 {roi.kind === "rectangle" ? "прямоугольник" : "полигон"} · {formatArea(roi.area_um2, roi.area_px)} · v{roi.version}
@@ -284,6 +342,16 @@ export default function SlideViewer({ slideId }: { slideId: string }) {
             </li>
           ))}
         </ul>
+
+        <AnalysisPanel
+          analyses={analyses}
+          rois={rois}
+          view={view}
+          onView={setView}
+          onCancel={cancel}
+          onDelete={removeAnalysis}
+          onFocusRoi={focusRoi}
+        />
       </aside>
 
       <section className="viewer-wrap">

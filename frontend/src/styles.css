@@ -169,3 +169,34 @@ button.danger, .danger { color: var(--danger); }
   .viewer-page { flex-direction: column; }
   .panel { width: 100%; max-height: 40vh; border-right: none; border-bottom: 1px solid var(--border); }
 }
+
+/* Analyses */
+.roi-list button:disabled, .analyses button:disabled { opacity: 0.5; cursor: default; }
+.analyses { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+.analyses h3 { margin: 0; }
+.analysis-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.analysis-list > li { padding: 6px; border-radius: 6px; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.analysis-list > li.selected { border-color: var(--accent); }
+.analysis-head, .analysis-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.status { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--bg); color: var(--muted); white-space: nowrap; }
+.status-running, .status-queued { color: var(--accent); }
+.status-succeeded { color: #2e7d32; }
+.status-failed { color: var(--danger); background: var(--error-bg); }
+.progress { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+.progress-bar { height: 100%; background: var(--accent); transition: width 0.3s; }
+.progress-bar.indeterminate { width: 30%; animation: progress-slide 1.2s ease-in-out infinite; }
+@keyframes progress-slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+.score { font-size: 15px; }
+.score strong { font-size: 20px; }
+.probs { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.probs li { display: grid; grid-template-columns: 24px 1fr 44px; align-items: center; gap: 6px; }
+.probs-track { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
+.probs-fill { display: block; height: 100%; }
+.probs-value { text-align: right; font-variant-numeric: tabular-nums; }
+.heatmap-controls { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 6px; background: var(--bg); }
+.heatmap-controls label { display: flex; flex-direction: column; gap: 2px; }
+.legend { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: wrap; }
+.legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.legend-swatch { width: 12px; height: 12px; border-radius: 2px; }
+.legend-ramp { flex: 1; height: 10px; border-radius: 2px; }
+.heatmap-overlay { image-rendering: pixelated; pointer-events: none; }
