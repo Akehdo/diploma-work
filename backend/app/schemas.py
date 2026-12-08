@@ -80,3 +80,55 @@ class RoiOut(BaseModel):
     area_um2: float | None
     created_at: datetime
     updated_at: datetime
+
+
+class AnalysisIn(BaseModel):
+    kind: Literal["her2"] = "her2"
+
+
+class AnalysisResultOut(BaseModel):
+    model_version: str
+    score: str
+    probabilities: dict[str, float]
+    patch_count: int
+
+
+class AnalysisOut(BaseModel):
+    id: str
+    slide_id: str
+    roi_id: str | None
+    roi_name: str
+    roi_version: int
+    kind: str
+    status: Literal["queued", "running", "succeeded", "failed", "canceled"]
+    cancel_requested: bool
+    patches_total: int | None
+    patches_done: int
+    progress: float | None = Field(description="0..1 once the patch count is known")
+    model_version: str | None
+    error: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    result: AnalysisResultOut | None = None
+
+
+class HeatmapOut(BaseModel):
+    """Per-patch class probabilities on a grid in level-0 pixels.
+
+    Patch (col, row) covers [origin_x + col * step, + footprint) x
+    [origin_y + row * step, + footprint). Viewer coordinates are level-0
+    coordinates minus viewer_offset_x/y of the slide.
+    """
+
+    classes: list[str]
+    origin_x: int
+    origin_y: int
+    step: int
+    footprint: int
+    cols: int
+    rows: int
+    mpp: float | None
+    viewer_offset_x: int
+    viewer_offset_y: int
+    cells: list[list[float]] = Field(description="[col, row, p_class0, p_class1, ...]")

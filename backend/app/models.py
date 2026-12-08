@@ -51,6 +51,9 @@ class Slide(Base):
     rois: Mapped[list[Roi]] = relationship(
         back_populates="slide", cascade="all, delete-orphan", order_by="Roi.created_at"
     )
+    jobs: Mapped[list[AnalysisJob]] = relationship(
+        back_populates="slide", cascade="all, delete-orphan", order_by="AnalysisJob.created_at"
+    )
 
 
 class Roi(Base):
@@ -75,3 +78,60 @@ class Roi(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
     slide: Mapped[Slide] = relationship(back_populates="rois")
+
+
+# Analysis job lifecycle: queued -> running -> succeeded | failed | canceled.
+JOB_STATUSES = ("queued", "running", "succeeded", "failed", "canceled")
+JOB_FINISHED = ("succeeded", "failed", "canceled")
+
+
+class AnalysisJob(Base):
+    """One analysis of one ROI. The ROI geometry is copied at creation time, so
+    editing or deleting the ROI later does not change what was analysed."""
+
+    __tablename__ = "analysis_jobs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    slide_id: Mapped[str] = mapped_column(ForeignKey("slides.id", ondelete="CASCADE"), index=True)
+    roi_id: Mapped[str | None] = mapped_column(
+        ForeignKey("rois.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16))  # her2 (ki67, er, pr later)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    cancel_requested: Mapped[bool] = mapped_column(default=False)
+
+    roi_name: Mapped[str] = mapped_column(String(255), default="")
+    roi_version: Mapped[int] = mapped_column(Integer)
+    geometry: Mapped[dict] = mapped_column(JSON)
+
+    patches_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    patches_done: Mapped[int] = mapped_column(Integer, default=0)
+    model_version: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    error: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    slide: Mapped[Slide] = relationship(back_populates="jobs")
+    result: Mapped[AnalysisResult | None] = relationship(
+        back_populates="job", cascade="all, delete-orphan", uselist=False
+    )
+
+
+class AnalysisResult(Base):
+    __tablename__ = "analysis_results"
+
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("analysis_jobs.id", ondelete="CASCADE"), primary_key=True
+    )
+    model_version: Mapped[str] = mapped_column(String(128))
+    # Predicted class name ("0", "1+", "2+", "3+") and mean class probabilities.
+    score: Mapped[str] = mapped_column(String(16))
+    probabilities: Mapped[dict] = mapped_column(JSON)
+    patch_count: Mapped[int] = mapped_column(Integer)
+    # Prediction map: grid geometry in level-0 px plus [col, row, p0, p1, ...] per patch.
+    heatmap: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    job: Mapped[AnalysisJob] = relationship(back_populates="result")

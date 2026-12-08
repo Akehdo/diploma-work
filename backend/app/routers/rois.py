@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from .. import geometry
 from ..db import get_db
-from ..models import Roi, Slide
+from ..models import AnalysisJob, Roi, Slide
 from ..schemas import Geometry, RoiIn, RoiOut
 
 router = APIRouter(prefix="/api", tags=["rois"])
@@ -92,6 +93,9 @@ def update_roi(roi_id: str, body: RoiIn, db: Session = Depends(get_db)) -> RoiOu
 @router.delete("/rois/{roi_id}", status_code=204)
 def delete_roi(roi_id: str, db: Session = Depends(get_db)) -> Response:
     roi = _get_roi(db, roi_id)
+    # Jobs keep their own copy of the geometry; only the link is dropped
+    # (SQLite does not enforce ON DELETE SET NULL by itself).
+    db.execute(update(AnalysisJob).where(AnalysisJob.roi_id == roi_id).values(roi_id=None))
     db.delete(roi)
     db.commit()
     return Response(status_code=204)
