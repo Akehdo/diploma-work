@@ -5,6 +5,7 @@ pydantic-settings==2.16.3
 openslide-python==1.4.7
 openslide-bin==4.0.1.2
 Pillow==13.0.0
+numpy==2.5.5
 
 # PostgreSQL driver (used in Docker; SQLite needs nothing extra)
 psycopg[binary]==3.3.9
