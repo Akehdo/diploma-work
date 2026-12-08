@@ -16,3 +16,6 @@ dist/
 
 # local tooling
 .claude/
+
+# HER2match slides unpacked in the repo root
+/IHC_slides/
