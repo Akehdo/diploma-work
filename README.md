@@ -114,6 +114,90 @@ level0_y = viewer_y + viewer_offset_y
 
 Прямоугольник сохраняется как 4 угла и может быть повёрнут. Если фигура выходит за изображение, точки обрезаются по краю, и обрезанный прямоугольник сохраняется как полигон. При изменении геометрии `version` ROI увеличивается: задание анализа будет фиксировать снимок ROI вместе с версией.
 
+## Патчи из ROI
+
+[backend/app/patches.py](backend/app/patches.py) превращает ROI в поток патчей для модели:
+
+1. `plan_patches(slide, ring, PatchSpec(...))` кладёт сетку на bbox ROI (level 0) и оставляет патчи, у которых внутри полигона не меньше `min_roi_fraction` площади и не меньше `min_tissue_fraction` ткани. Ткань определяется по насыщенности миниатюры с порогом Otsu. Уровень OpenSlide выбирается по `target_mpp`: берётся самый грубый уровень, который ещё не хуже цели, и патч досэмплируется до `patch_size`. Фактический mpp лежит в `grid.plan`.
+2. `iter_patches` / `iter_batches` читают патчи через `read_region` по одному. В памяти одновременно только один патч или батч, поэтому расход не зависит от размера ROI.
+
+```python
+grid = plan_patches(slide, roi_ring(roi.geometry), PatchSpec(patch_size=256, target_mpp=0.5))
+for refs, batch in iter_batches(slide, grid, batch_size=64):  # batch: (n, 256, 256, 3) uint8
+    ...  # refs[i].x, refs[i].y, refs[i].col, refs[i].row — координаты level 0 и ячейка сетки
+```
+
+## Подготовка датасета HER2match
+
+Датасет: [zenodo.org/records/15797050](https://zenodo.org/records/15797050), лицензия CC BY-NC-SA 4.0. Нужны `IHC_slides.zip` (распаковать в корень репозитория, получится `IHC_slides/IHC/*.mrxs`) и `HER2match_scores.csv` (положить в `IHC_slides/`). Папка `IHC_slides/` в `.gitignore`. Если имена слайдов другие, поправьте `slide_path` в [backend/ml/configs/her2match.toml](backend/ml/configs/her2match.toml). Ткань отделяется от стекла по оптической плотности: бледная ткань без DAB на слайдах 0/1+ не теряется.
+
+Из папки `backend`:
+
+```powershell
+..\.venv\Scripts\python -m ml prepare --config ml/configs/her2match.toml --dry-run
+```
+
+```powershell
+..\.venv\Scripts\python -m ml prepare --config ml/configs/her2match.toml --workers 4
+```
+
+`--dry-run` только считает патчи. Результат пишется в `data/her2match_patches/`: `patches/<slide>/<x>_<y>.jpg`, `manifest.csv` (путь, слайд, сплит, балл, координаты, mpp), `stats.json` (слайды и патчи по сплитам и баллам) и `config.json`. Таблица сплитов сохраняется в `backend/ml/splits/her2match.csv` для коммита. Сплиты по умолчанию авторские (колонка `set`); `split_mode = "stratified"` строит свои с фиксированным seed. Всем патчам слайда присваивается его балл HER2 (weak labels). Повторный запуск с тем же конфигом даёт те же сплиты и патчи.
+
+Без настоящих данных пайплайн можно прогнать на синтетическом датасете того же формата:
+
+```powershell
+..\.venv\Scripts\python -m ml mock --out ../data/mock_her2match
+```
+
+```powershell
+..\.venv\Scripts\python -m ml prepare --config ml/configs/mock.toml --overwrite
+```
+
+## Обучение HER2 на GPU-сервере
+
+Весь ML-пайплайн запускается в Docker-образе с PyTorch + CUDA 12.8 ([backend/Dockerfile.ml](backend/Dockerfile.ml), [compose.ml.yaml](compose.ml.yaml)). На сервере нужны только драйвер NVIDIA (≥ 570), Docker и [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). CUDA и cuDNN приходят вместе с колёсами PyTorch.
+
+1. Склонировать репозиторий и положить датасет в корень:
+
+   ```
+   IHC_slides/
+     IHC/001.mrxs, IHC/001/…   распакованный IHC_slides.zip
+     HER2match_scores.csv      с той же страницы Zenodo
+   ```
+
+   Если слайды лежат в другом месте: `export IHC_SLIDES_DIR=/путь/к/IHC_slides`.
+
+2. Запустить всё одной командой (сборка → проверка → нарезка патчей → обучение):
+
+   ```bash
+   ./scripts/ml_pipeline.sh
+   ```
+
+   Переменные: `EPOCHS`, `BATCH_SIZE`, `PREPARE_WORKERS`, `REPREPARE=1` (нарезать заново). Остальные аргументы уходят в `ml train`, например `./scripts/ml_pipeline.sh --run-name her2-baseline`.
+
+То же по шагам:
+
+```bash
+docker compose -f compose.ml.yaml build
+docker compose -f compose.ml.yaml run --rm ml check
+docker compose -f compose.ml.yaml run --rm ml prepare --config ml/configs/her2match.toml --workers 8
+docker compose -f compose.ml.yaml run --rm ml train --config ml/configs/train_her2.toml
+docker compose -f compose.ml.yaml run --rm ml evaluate --run ../runs/<версия>
+```
+
+`ml check` проверяет GPU (включая пробное умножение на CUDA), OpenSlide, слайды и CSV и завершается с кодом 1, если чего-то не хватает. Конфиги монтируются из репозитория, поэтому их можно менять без пересборки: [ml/configs/train_her2.toml](backend/ml/configs/train_her2.toml) (бэкбон, эпохи, batch, lr, балансировка классов) и [ml/configs/her2match.toml](backend/ml/configs/her2match.toml) (патчи). По умолчанию ResNet-50 с весами ImageNet, 256 px при 0.5 мкм/px, AMP, батч 64 (~8 ГБ памяти GPU; на меньших картах `BATCH_SIZE=32`).
+
+Результат лежит в `runs/<версия>/`: `best.pt` и `last.pt` (в чекпоинте есть классы, нормализация, размер патча и mpp, всё, что нужно для инференса), `metrics.json` (accuracy, macro-F1, QWK и матрицы ошибок по патчам и по слайдам на val и test), `history.json`, `train.log`, `predictions_<split>.csv` и `slides_<split>.csv`. Оценка слайда — argmax среднего вероятностей его патчей.
+
+Без Docker (Linux, Python 3.12):
+
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r backend/requirements-ml.txt
+cd backend && ../.venv/bin/python -m ml check
+```
+
+Проверить пайплайн целиком без GPU и без датасета можно на синтетических данных: `python -m ml mock --out ../data/mock_her2match`, `python -m ml prepare --config ml/configs/mock.toml --overwrite` и `python -m ml train --config ml/configs/train_mock.toml`.
+
 ## API
 
 | Метод | Путь | Описание |
@@ -140,7 +224,19 @@ backend/
     schemas.py       Pydantic-схемы API
     wsi.py           OpenSlide: открытие, кэш, превью, тайлы
     geometry.py      площадь, bbox, проверка границ
+    patches.py       ROI -> сетка патчей, выбор уровня, отсев фона, чтение батчами
     routers/         slides.py, rois.py
+  ml/                python -m ml check | prepare | train | evaluate | mock
+    her2match.py     CSV баллов, сплиты
+    prepare_dataset.py  нарезка слайдов в патчи с манифестом
+    train.py         обучение и оценка классификатора HER2
+    model.py         бэкбоны torchvision, формат чекпоинта
+    metrics.py       accuracy, macro-F1, QWK, матрица ошибок
+    check_env.py     проверка GPU и датасета
+    mock_dataset.py  синтетический HER2match для разработки
+    configs/         her2match.toml, train_her2.toml, mock.toml, train_mock.toml
+  Dockerfile.ml      образ PyTorch + CUDA для ML
+  requirements-ml.txt
   tests/
 frontend/
   src/
@@ -148,14 +244,16 @@ frontend/
     coords.ts        перевод координат просмотрщика <-> level 0
     components/      SlideList, SlideViewer
 compose.yaml         Docker: db, backend, frontend
-data/                датасет (не в git)
+compose.ml.yaml      Docker: ML-пайплайн на GPU
+scripts/ml_pipeline.sh  сборка, проверка, нарезка и обучение одной командой
+IHC_slides/          слайды HER2match (не в git)
+data/                патчи и мок-данные (не в git)
+runs/                чекпоинты и метрики обучения (не в git)
 storage/             загрузки, превью, SQLite (не в git)
 ```
 
 ## Дальше
 
-1. Миграции Alembic (сейчас таблицы создаются при старте).
-2. Задания анализа: Celery + Redis, снимок ROI, отдельные очереди CPU/GPU.
-3. Чтение ROI по патчам и ML-pipeline для HER2, затем ER, PR, Ki-67.
-4. Слои результатов поверх слайда (тепловые карты, детекции).
-5. Докачка больших загрузок (tus) и пользователи.
+1. Обучить baseline HER2 на сервере и зафиксировать метрики.
+2. Инференс HER2 по ROI и карта предсказаний.
+3. Ki-67, затем ER и PR.
