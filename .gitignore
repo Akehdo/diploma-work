@@ -22,3 +22,6 @@ dist/
 
 # training runs (checkpoints, metrics)
 /runs/
+
+# trained models used by the analysis worker (models/her2.pt)
+/models/

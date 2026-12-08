@@ -1,0 +1,15 @@
+# GPU for the analysis worker:
+#   docker compose -f compose.yaml -f compose.gpu.yaml --profile worker up -d --build
+# Needs the NVIDIA driver and NVIDIA Container Toolkit (Docker Desktop: WSL 2 backend).
+services:
+  worker:
+    environment:
+      # Fail at start instead of silently running on CPU.
+      IHC_WORKER_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

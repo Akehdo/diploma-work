@@ -39,6 +39,32 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Analysis worker: runs queued HER2 jobs. Not started by default because it
+  # needs the ML image; enable with `--profile worker`, on a GPU add
+  # `-f compose.gpu.yaml`. Expects the checkpoint at ./models/her2.pt.
+  worker:
+    profiles: ["worker"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.ml
+    image: ihc-ml:latest
+    command: ["worker"]
+    environment:
+      IHC_DATABASE_URL: postgresql+psycopg://ihc:${POSTGRES_PASSWORD:-ihc}@db:5432/ihc
+      # Same paths as in the backend container, so stored slide paths resolve.
+      IHC_STORAGE_DIR: /storage
+      IHC_LIBRARY_DIR: /data
+      IHC_HER2_CHECKPOINT: /models/her2.pt
+      IHC_WORKER_DEVICE: ${IHC_WORKER_DEVICE:-auto}
+    volumes:
+      - ${IHC_DATA_DIR:-./data}:/data:ro
+      - storage:/storage:ro
+      - ./models:/models:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
   storage:
