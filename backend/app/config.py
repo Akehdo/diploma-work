@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     tile_quality: int = 80
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+    # Analysis worker (python -m ml worker). The checkpoint is a best.pt from a
+    # training run (runs/<version>/best.pt), copied to models/her2.pt by default.
+    her2_checkpoint: Path = REPO_ROOT / "models" / "her2.pt"
+    # "cuda" fails at start without a GPU, "cpu" never uses one, "auto" picks.
+    worker_device: str = "auto"
+    worker_batch_size: int = 64
+    worker_poll_seconds: float = 2.0
+
     @property
     def slides_dir(self) -> Path:
         return self.storage_dir / "slides"

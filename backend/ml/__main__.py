@@ -5,6 +5,7 @@ Commands:
     prepare    cut slides into labelled patches (ml.prepare_dataset)
     train      train the HER2 classifier (ml.train)
     evaluate   evaluate a run (ml.evaluate)
+    worker     run queued analysis jobs from the API (ml.worker)
     mock       write a small fake HER2match (ml.mock_dataset)
 """
 
@@ -18,6 +19,7 @@ COMMANDS = {
     "prepare": "ml.prepare_dataset",
     "train": "ml.train",
     "evaluate": "ml.evaluate",
+    "worker": "ml.worker",
     "mock": "ml.mock_dataset",
 }
 

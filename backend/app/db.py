@@ -29,6 +29,13 @@ def init_engine(url: str) -> Engine:
     return _engine
 
 
+def session_factory() -> sessionmaker[Session]:
+    """Sessions outside of a request, e.g. in the analysis worker."""
+    if _SessionLocal is None:
+        raise RuntimeError("Database is not initialised")
+    return _SessionLocal
+
+
 def get_db() -> Iterator[Session]:
     if _SessionLocal is None:
         raise RuntimeError("Database is not initialised")
