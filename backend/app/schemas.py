@@ -62,10 +62,19 @@ class Geometry(BaseModel):
         return [ring + [ring[0]]]
 
 
+RoiLabel = Literal["analysis", "tumor", "non_tumor"]
+RoiReview = Literal["draft", "verified"]
+
+
 class RoiIn(BaseModel):
     name: str = ""
     kind: Literal["rectangle", "polygon"]
     geometry: Geometry
+    # Omitted on update = unchanged; on create the defaults are
+    # "analysis", "verified" and no author.
+    label: RoiLabel | None = None
+    review: RoiReview | None = None
+    author: str | None = Field(None, max_length=64)
 
 
 class RoiOut(BaseModel):
@@ -75,6 +84,9 @@ class RoiOut(BaseModel):
     kind: str
     geometry: Geometry
     version: int
+    label: str
+    review: str
+    author: str
     bbox: tuple[float, float, float, float]
     area_px: float
     area_um2: float | None

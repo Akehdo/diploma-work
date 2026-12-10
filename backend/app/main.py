@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import Settings, get_settings
 from .db import init_engine
-from .routers import analyses, rois, slides
+from .routers import analyses, annotations, rois, slides
 from .wsi import SlideCache
 
 
@@ -42,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(slides.router)
     app.include_router(rois.router)
     app.include_router(analyses.router)
+    app.include_router(annotations.router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

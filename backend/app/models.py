@@ -56,6 +56,12 @@ class Slide(Base):
     )
 
 
+# What an ROI is for: an area to analyse, or a training annotation for the
+# tumour / non-tumour model. Annotations start as drafts until reviewed.
+ROI_LABELS = ("analysis", "tumor", "non_tumor")
+ROI_REVIEWS = ("draft", "verified")
+
+
 class Roi(Base):
     __tablename__ = "rois"
 
@@ -67,6 +73,10 @@ class Roi(Base):
     # exterior ring only, closed (first point repeated at the end).
     geometry: Mapped[dict] = mapped_column(JSON)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    label: Mapped[str] = mapped_column(String(16), default="analysis", server_default="analysis")
+    review: Mapped[str] = mapped_column(String(16), default="verified", server_default="verified")
+    # Who drew it, e.g. "claude" for machine pre-annotations; empty for the user.
+    author: Mapped[str] = mapped_column(String(64), default="", server_default="")
 
     min_x: Mapped[float] = mapped_column(Float)
     min_y: Mapped[float] = mapped_column(Float)

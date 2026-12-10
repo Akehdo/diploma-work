@@ -115,3 +115,53 @@ def test_roi_crud_and_versioning(client: TestClient, tiff_file: Path, settings: 
     # Deleting an uploaded slide removes its files.
     assert client.delete(f"/api/slides/{sid}").status_code == 204
     assert not (settings.slides_dir / sid).exists()
+
+
+def test_roi_label_review_and_author(client: TestClient, tiff_file: Path) -> None:
+    sid = upload(client, tiff_file).json()["id"]
+    ring = {"type": "Polygon", "coordinates": [[[100, 100], [300, 100], [300, 200], [100, 200]]]}
+    plain = client.post(f"/api/slides/{sid}/rois", json={"kind": "rectangle", "geometry": ring}).json()
+    assert (plain["label"], plain["review"], plain["author"]) == ("analysis", "verified", "")
+
+    draft = client.post(
+        f"/api/slides/{sid}/rois",
+        json={"kind": "rectangle", "geometry": ring, "label": "tumor", "review": "draft", "author": "claude"},
+    ).json()
+    assert (draft["label"], draft["review"], draft["author"]) == ("tumor", "draft", "claude")
+
+    # An update without these fields keeps them; review can be changed alone.
+    kept = client.put(f"/api/rois/{draft['id']}", json={"kind": "rectangle", "geometry": ring, "name": "x"}).json()
+    assert (kept["label"], kept["review"], kept["author"]) == ("tumor", "draft", "claude")
+    verified = client.put(
+        f"/api/rois/{draft['id']}", json={"kind": "rectangle", "geometry": ring, "review": "verified"}
+    ).json()
+    assert verified["review"] == "verified" and verified["version"] == kept["version"]
+
+    bad = {"kind": "rectangle", "geometry": ring, "label": "stroma"}
+    assert client.post(f"/api/slides/{sid}/rois", json=bad).status_code == 422
+
+
+def test_missing_columns_are_added(tmp_path: Path) -> None:
+    from sqlalchemy import create_engine, inspect, text
+
+    from app.db import add_missing_columns, init_engine
+
+    url = f"sqlite:///{(tmp_path / 'old.db').as_posix()}"
+    old = create_engine(url)
+    with old.begin() as conn:
+        # The rois table as it was before label / review / author.
+        conn.execute(text(
+            "CREATE TABLE rois (id VARCHAR(32) PRIMARY KEY, slide_id VARCHAR(32), name VARCHAR(255), "
+            "kind VARCHAR(16), geometry JSON, version INTEGER, min_x FLOAT, min_y FLOAT, max_x FLOAT, "
+            "max_y FLOAT, area_px FLOAT, created_at DATETIME, updated_at DATETIME)"
+        ))
+        conn.execute(text("INSERT INTO rois (id, slide_id, name, kind) VALUES ('r1', 's1', '', 'rectangle')"))
+    old.dispose()
+
+    engine = init_engine(url)
+    columns = {c["name"] for c in inspect(engine).get_columns("rois")}
+    assert {"label", "review", "author"} <= columns
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT label, review, author FROM rois WHERE id = 'r1'")).one()
+    assert tuple(row) == ("analysis", "verified", "")
+    assert add_missing_columns(engine) == []
