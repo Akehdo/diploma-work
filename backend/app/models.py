@@ -136,12 +136,19 @@ class AnalysisResult(Base):
         ForeignKey("analysis_jobs.id", ondelete="CASCADE"), primary_key=True
     )
     model_version: Mapped[str] = mapped_column(String(128))
-    # Predicted class name ("0", "1+", "2+", "3+") and mean class probabilities.
+    # Predicted class name ("0", "1+", "2+", "3+") and mean class probabilities
+    # over the patches the score was computed on.
     score: Mapped[str] = mapped_column(String(16))
     probabilities: Mapped[dict] = mapped_column(JSON)
+    # All tissue patches of the ROI.
     patch_count: Mapped[int] = mapped_column(Integer)
-    # Prediction map: grid geometry in level-0 px plus [col, row, p0, p1, ...] per patch.
+    # Prediction map: grid geometry in level-0 px plus [col, row, p0, p1, ...] per
+    # patch, and P(tumour) per patch when a tumour model ran.
     heatmap: Mapped[dict] = mapped_column(JSON)
+    # How the score was reached (ml/scoring.py): basis, class shares, tumour
+    # patches, model versions. Empty for results from before the 10 % rule,
+    # which were the class of the highest mean probability.
+    summary: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     job: Mapped[AnalysisJob] = relationship(back_populates="result")

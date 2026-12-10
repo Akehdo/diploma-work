@@ -30,6 +30,8 @@ CLASS_COLORS = {
     "3+": (211, 47, 47),
 }
 OVERLAY_ALPHA = 150
+# Patches the tumour model called non-tumour, which the score ignores.
+IGNORED_ALPHA = 40
 
 
 def _out(job: AnalysisJob) -> AnalysisOut:
@@ -45,6 +47,7 @@ def _out(job: AnalysisJob) -> AnalysisOut:
             score=job.result.score,
             probabilities=job.result.probabilities,
             patch_count=job.result.patch_count,
+            **{k: v for k, v in (job.result.summary or {}).items() if k in AnalysisResultOut.model_fields},
         )
     return AnalysisOut(
         id=job.id,
@@ -159,7 +162,8 @@ def get_heatmap(job_id: str, db: Session = Depends(get_db)) -> HeatmapOut:
 
 @router.get("/analyses/{job_id}/heatmap.png")
 def get_heatmap_png(job_id: str, db: Session = Depends(get_db)) -> Response:
-    """One pixel per grid cell, coloured by the predicted class.
+    """One pixel per grid cell, coloured by the predicted class; faint where the
+    tumour model saw no tumour.
 
     Stretch it over the grid: level-0 box from (origin_x, origin_y) with size
     (cols * step, rows * step); see the JSON variant for those numbers.
@@ -167,11 +171,13 @@ def get_heatmap_png(job_id: str, db: Session = Depends(get_db)) -> Response:
     _, heatmap = _heatmap(db, job_id)
     image = np.zeros((heatmap["rows"], heatmap["cols"], 4), dtype=np.uint8)
     classes = heatmap["classes"]
-    for cell in heatmap["cells"]:
+    tumor = heatmap.get("tumor")
+    threshold = heatmap.get("tumor_threshold") or 0.5
+    for i, cell in enumerate(heatmap["cells"]):
         col, row, probs = int(cell[0]), int(cell[1]), cell[2:]
         name = classes[int(np.argmax(probs))]
         image[row, col, :3] = CLASS_COLORS.get(name, (128, 128, 128))
-        image[row, col, 3] = OVERLAY_ALPHA
+        image[row, col, 3] = IGNORED_ALPHA if tumor is not None and tumor[i] < threshold else OVERLAY_ALPHA
     buffer = BytesIO()
     Image.fromarray(image, "RGBA").save(buffer, "PNG")
     return Response(buffer.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})

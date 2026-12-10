@@ -27,26 +27,48 @@ ROI = {
 }
 
 
+def meta(version: str, classes: list[str], patch_size: int = 64) -> dict:
+    return {
+        "model_version": version,
+        "backbone": "resnet18",
+        "classes": classes,
+        "normalization": {"mean": IMAGENET_MEAN, "std": IMAGENET_STD},
+        "patch_size": patch_size,
+        "target_mpp": 0.5,
+        "patch_spec": {"patch_size": patch_size, "target_mpp": 0.5, "min_tissue_fraction": 0.5, "stride": 32},
+        "epoch": 1,
+        "val_metrics": {},
+    }
+
+
+def fixed_output_model(classes: int, winner: int):
+    """A network whose output ignores the input: class `winner` with p ~ 1."""
+    model = build_model("resnet18", classes, pretrained=False)
+    with torch.no_grad():
+        model.fc.weight.zero_()
+        model.fc.bias.zero_()
+        model.fc.bias[winner] = 10.0
+    return model
+
+
 @pytest.fixture(scope="module")
 def checkpoint(tmp_path_factory) -> Path:
     path = tmp_path_factory.mktemp("model") / "her2.pt"
     torch.manual_seed(0)
-    save_checkpoint(
-        path,
-        build_model("resnet18", 4, pretrained=False),
-        {
-            "model_version": "her2-test",
-            "backbone": "resnet18",
-            "classes": ["0", "1+", "2+", "3+"],
-            "normalization": {"mean": IMAGENET_MEAN, "std": IMAGENET_STD},
-            "patch_size": 64,
-            "target_mpp": 0.5,
-            "patch_spec": {"patch_size": 64, "target_mpp": 0.5, "min_tissue_fraction": 0.5, "stride": 32},
-            "epoch": 1,
-            "val_metrics": {},
-        },
-    )
+    save_checkpoint(path, build_model("resnet18", 4, pretrained=False), meta("her2-test", ["0", "1+", "2+", "3+"]))
     return path
+
+
+@pytest.fixture(scope="module")
+def tumor_checkpoints(tmp_path_factory) -> dict[str, Path]:
+    """Tumour models that call everything tumour, nothing tumour, or use other patches."""
+    root = tmp_path_factory.mktemp("tumor")
+    classes = ["non_tumor", "tumor"]
+    paths = {name: root / f"{name}.pt" for name in ("all", "none", "wrong_size")}
+    save_checkpoint(paths["all"], fixed_output_model(2, 1), meta("tumor-all", classes))
+    save_checkpoint(paths["none"], fixed_output_model(2, 0), meta("tumor-none", classes))
+    save_checkpoint(paths["wrong_size"], fixed_output_model(2, 1), meta("tumor-256", classes, patch_size=256))
+    return paths
 
 
 @pytest.fixture
@@ -86,7 +108,10 @@ def test_job_runs_to_result_and_heatmap(client: TestClient, slide_id: str, model
     assert result["score"] in ("0", "1+", "2+", "3+")
     assert result["patch_count"] == 32
     assert sum(result["probabilities"].values()) == pytest.approx(1.0, abs=1e-3)
-    assert result["score"] == max(result["probabilities"], key=result["probabilities"].get)
+    # No tumour model: every tissue patch counts.
+    assert (result["basis"], result["counted_patches"], result["min_share"]) == ("all", 32, 0.1)
+    assert (result["tumor_patches"], result["tumor_model_version"]) == (None, None)
+    assert sum(result["class_shares"].values()) == pytest.approx(1.0, abs=1e-3)
 
     heatmap = client.get(f"/api/analyses/{job_id}/heatmap").json()
     assert (heatmap["origin_x"], heatmap["origin_y"], heatmap["step"], heatmap["footprint"]) == (512, 512, 128, 128)
@@ -94,6 +119,7 @@ def test_job_runs_to_result_and_heatmap(client: TestClient, slide_id: str, model
     assert len(heatmap["cells"]) == 32
     assert {(c[0], c[1]) for c in heatmap["cells"]} == {(c, r) for c in range(8) for r in range(4)}
     assert all(len(c) == 6 and sum(c[2:]) == pytest.approx(1.0, abs=1e-3) for c in heatmap["cells"])
+    assert heatmap["tumor"] is None
 
     png = client.get(f"/api/analyses/{job_id}/heatmap.png")
     assert png.headers["content-type"] == "image/png"
@@ -170,3 +196,42 @@ def test_stale_running_jobs_are_requeued(client: TestClient, slide_id: str) -> N
 def test_missing_checkpoint_has_clear_error(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="IHC_HER2_CHECKPOINT"):
         Her2Model(tmp_path / "none.pt", device="cpu")
+
+
+def test_tumour_model_selects_the_patches_that_count(
+    client: TestClient, slide_id: str, checkpoint: Path, tumor_checkpoints: dict[str, Path], settings
+) -> None:
+    model = Her2Model(checkpoint, device="cpu", batch_size=8, tumor_checkpoint=tumor_checkpoints["all"])
+    assert model.tumor_version == "tumor-all"
+    job_id = queue(client, slide_id)
+    run(settings, model, once=True)
+
+    result = client.get(f"/api/analyses/{job_id}").json()["result"]
+    assert (result["basis"], result["tumor_patches"], result["counted_patches"]) == ("tumor", 32, 32)
+    assert result["tumor_model_version"] == "tumor-all"
+    heatmap = client.get(f"/api/analyses/{job_id}/heatmap").json()
+    assert len(heatmap["tumor"]) == len(heatmap["cells"]) == 32
+    assert min(heatmap["tumor"]) > 0.99 and heatmap["tumor_threshold"] == 0.5
+
+
+def test_no_tumour_found_is_flagged(
+    client: TestClient, slide_id: str, checkpoint: Path, tumor_checkpoints: dict[str, Path], settings
+) -> None:
+    model = Her2Model(checkpoint, device="cpu", batch_size=8, tumor_checkpoint=tumor_checkpoints["none"])
+    job_id = queue(client, slide_id)
+    run(settings, model, once=True)
+
+    result = client.get(f"/api/analyses/{job_id}").json()["result"]
+    assert (result["basis"], result["tumor_patches"], result["counted_patches"]) == ("no_tumor", 0, 32)
+    # Ignored patches are faint in the PNG overlay.
+    png = Image.open(BytesIO(client.get(f"/api/analyses/{job_id}/heatmap.png").content))
+    assert png.getpixel((0, 0))[3] == 40
+
+
+def test_tumour_model_must_share_the_grid(checkpoint: Path, tumor_checkpoints: dict[str, Path]) -> None:
+    with pytest.raises(ValueError, match="one grid"):
+        Her2Model(checkpoint, device="cpu", tumor_checkpoint=tumor_checkpoints["wrong_size"])
+    with pytest.raises(ValueError, match="not a tumour model"):
+        Her2Model(checkpoint, device="cpu", tumor_checkpoint=checkpoint)
+    with pytest.raises(FileNotFoundError):
+        Her2Model(checkpoint, device="cpu", tumor_checkpoint=checkpoint.with_name("none.pt"))

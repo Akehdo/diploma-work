@@ -1,10 +1,17 @@
 """Analysis worker: takes queued jobs from the database and runs the HER2 model.
 
     python -m ml worker [--once] [--device cuda|cpu|auto] [--checkpoint models/her2.pt]
+                        [--tumor-checkpoint models/tumor.pt | --no-tumor]
 
 Settings come from the same IHC_* variables as the API (database URL,
-storage paths) plus IHC_HER2_CHECKPOINT, IHC_WORKER_DEVICE,
+storage paths) plus IHC_HER2_CHECKPOINT, IHC_TUMOR_CHECKPOINT,
+IHC_TUMOR_THRESHOLD, IHC_HER2_MIN_SHARE, IHC_WORKER_DEVICE,
 IHC_WORKER_BATCH_SIZE and IHC_WORKER_POLL_SECONDS.
+
+Every patch of the ROI goes through the HER2 model and, when its checkpoint
+is there, through the tumour model on the same grid. The ROI score follows
+the 10 % rule over the tumour patches (see ml/scoring.py); without a tumour
+model it is computed over all tissue patches.
 
 The model is loaded once per process. A job reads its ROI snapshot in
 batches of patches; progress is written after each batch and a cancel request
@@ -35,6 +42,7 @@ from app.db import init_engine, session_factory
 from app.models import AnalysisJob, AnalysisResult
 from app.patches import PatchSpec, iter_batches, plan_patches, roi_ring
 from ml.model import Normalize, load_checkpoint, resolve_device, to_tensor_batch
+from ml.scoring import score_roi
 
 log = logging.getLogger("ml.worker")
 
@@ -66,25 +74,75 @@ class Prediction:
     probabilities: dict[str, float]
     patch_count: int
     heatmap: dict
+    # How the score was reached: basis, class shares, tumour patch count...
+    summary: dict
+
+
+class _Classifier:
+    """A checkpoint on the device with its input normalisation."""
+
+    def __init__(self, checkpoint: Path, device: torch.device) -> None:
+        self.model, self.meta = load_checkpoint(checkpoint, device)
+        norm = self.meta["normalization"]
+        self.normalize = Normalize(norm["mean"], norm["std"]).to(device)
+        self.classes: list[str] = list(self.meta["classes"])
+        self.version: str = self.meta["model_version"]
+
+    def probabilities(self, x: torch.Tensor) -> np.ndarray:
+        with torch.autocast(x.device.type, enabled=x.device.type == "cuda"):
+            logits = self.model(self.normalize(x))
+        return torch.softmax(logits.float(), dim=1).cpu().numpy()
 
 
 class Her2Model:
-    """Loaded checkpoint plus everything needed to score one ROI."""
+    """HER2 checkpoint, optional tumour checkpoint, and how to score one ROI."""
 
-    def __init__(self, checkpoint: Path, device: str = "auto", batch_size: int = 64) -> None:
+    def __init__(
+        self,
+        checkpoint: Path,
+        device: str = "auto",
+        batch_size: int = 64,
+        tumor_checkpoint: Path | None = None,
+        tumor_threshold: float = 0.5,
+        min_share: float = 0.10,
+    ) -> None:
         if not checkpoint.is_file():
             raise FileNotFoundError(
                 f"HER2 checkpoint {checkpoint} not found. Copy runs/<version>/best.pt there "
                 "or set IHC_HER2_CHECKPOINT."
             )
         self.device = resolve_device(device)
-        self.model, self.meta = load_checkpoint(checkpoint, self.device)
-        norm = self.meta["normalization"]
-        self.normalize = Normalize(norm["mean"], norm["std"]).to(self.device)
-        self.classes: list[str] = list(self.meta["classes"])
+        self.her2 = _Classifier(checkpoint, self.device)
+        self.meta = self.her2.meta
+        self.classes = self.her2.classes
         self.spec = spec_from_checkpoint(self.meta)
         self.batch_size = batch_size
-        self.version: str = self.meta["model_version"]
+        self.version = self.her2.version
+        self.tumor_threshold = tumor_threshold
+        self.min_share = min_share
+        self.tumor: _Classifier | None = None
+        self.tumor_index = 0
+        if tumor_checkpoint is not None:
+            self._load_tumor(tumor_checkpoint)
+
+    def _load_tumor(self, checkpoint: Path) -> None:
+        if not checkpoint.is_file():
+            raise FileNotFoundError(f"Tumour checkpoint {checkpoint} not found")
+        tumor = _Classifier(checkpoint, self.device)
+        if "tumor" not in tumor.classes:
+            raise ValueError(f"{checkpoint} has classes {tumor.classes}, not a tumour model")
+        spec = spec_from_checkpoint(tumor.meta)
+        if (spec.patch_size, spec.target_mpp) != (self.spec.patch_size, self.spec.target_mpp):
+            raise ValueError(
+                f"Tumour model patches are {spec.patch_size} px @ {spec.target_mpp} um/px, HER2 model "
+                f"patches {self.spec.patch_size} px @ {self.spec.target_mpp} um/px; both must run on one grid"
+            )
+        self.tumor = tumor
+        self.tumor_index = tumor.classes.index("tumor")
+
+    @property
+    def tumor_version(self) -> str | None:
+        return self.tumor.version if self.tumor else None
 
     @torch.no_grad()
     def predict_roi(
@@ -98,16 +156,17 @@ class Her2Model:
             grid = plan_patches(slide, roi_ring(geometry), self.spec)
             total = len(grid)
             cells: list[list[float]] = []
-            prob_sum = np.zeros(len(self.classes), dtype=np.float64)
+            her2_probs: list[np.ndarray] = []
+            tumor_probs: list[np.ndarray] = []
             done = 0
             for refs, batch in iter_batches(slide, grid, self.batch_size):
                 if on_batch:
                     on_batch(done, total)
                 x = to_tensor_batch(batch).to(self.device, non_blocking=True)
-                with torch.autocast(self.device.type, enabled=self.device.type == "cuda"):
-                    logits = self.model(self.normalize(x))
-                probs = torch.softmax(logits.float(), dim=1).cpu().numpy()
-                prob_sum += probs.sum(axis=0)
+                probs = self.her2.probabilities(x)
+                her2_probs.append(probs)
+                if self.tumor is not None:
+                    tumor_probs.append(self.tumor.probabilities(x)[:, self.tumor_index])
                 for ref, p in zip(refs, probs):
                     cells.append([ref.col, ref.row, *(round(float(v), 4) for v in p)])
                 done += len(refs)
@@ -116,11 +175,12 @@ class Her2Model:
 
         if total == 0:
             raise ValueError("The ROI has no tissue patches to analyse")
-        mean = prob_sum / total
+        tumor = np.concatenate(tumor_probs) if self.tumor is not None else None
+        result = score_roi(np.concatenate(her2_probs), self.classes, tumor, self.tumor_threshold, self.min_share)
         plan = grid.plan
         return Prediction(
-            score=self.classes[int(mean.argmax())],
-            probabilities={c: round(float(p), 4) for c, p in zip(self.classes, mean)},
+            score=result.score,
+            probabilities=result.probabilities,
             patch_count=total,
             heatmap={
                 "classes": self.classes,
@@ -132,6 +192,19 @@ class Her2Model:
                 "rows": grid.rows,
                 "mpp": plan.mpp_x,
                 "cells": cells,
+                # P(tumour) per cell, in the order of `cells`.
+                "tumor": [round(float(p), 4) for p in tumor] if tumor is not None else None,
+                "tumor_threshold": self.tumor_threshold if tumor is not None else None,
+            },
+            summary={
+                "rule": "share",
+                "min_share": self.min_share,
+                "basis": result.basis,
+                "class_shares": result.class_shares,
+                "counted_patches": result.counted,
+                "tumor_model_version": self.tumor_version,
+                "tumor_threshold": self.tumor_threshold if tumor is not None else None,
+                "tumor_patches": int((tumor >= self.tumor_threshold).sum()) if tumor is not None else None,
             },
         )
 
@@ -211,10 +284,12 @@ def process_job(db: Session, job: AnalysisJob, model: Her2Model) -> str:
             probabilities=prediction.probabilities,
             patch_count=prediction.patch_count,
             heatmap=prediction.heatmap,
+            summary=prediction.summary,
         )
         job.status = "succeeded"
         job.patches_done = job.patches_total = prediction.patch_count
-        log.info("job %s: HER2 %s over %s patches", job.id, prediction.score, prediction.patch_count)
+        log.info("job %s: HER2 %s over %s of %s patches (%s)", job.id, prediction.score,
+                 prediction.summary["counted_patches"], prediction.patch_count, prediction.summary["basis"])
     job.finished_at = _now()
     db.commit()
     return job.status
@@ -245,22 +320,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true", help="process queued jobs and exit")
     parser.add_argument("--device", help="override IHC_WORKER_DEVICE")
     parser.add_argument("--checkpoint", type=Path, help="override IHC_HER2_CHECKPOINT")
+    tumor = parser.add_mutually_exclusive_group()
+    tumor.add_argument("--tumor-checkpoint", type=Path, help="override IHC_TUMOR_CHECKPOINT")
+    tumor.add_argument("--no-tumor", action="store_true", help="score over all tissue patches")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     settings = get_settings()
     init_engine(settings.resolved_database_url)
+    tumor_checkpoint = None if args.no_tumor else (args.tumor_checkpoint or settings.tumor_checkpoint)
+    if tumor_checkpoint is not None and not tumor_checkpoint.is_file():
+        if args.tumor_checkpoint:
+            log.error("Tumour checkpoint %s not found", tumor_checkpoint)
+            return 1
+        log.warning("no tumour model at %s: HER2 is scored over all tissue patches", tumor_checkpoint)
+        tumor_checkpoint = None
     try:
         model = Her2Model(
             args.checkpoint or settings.her2_checkpoint,
             args.device or settings.worker_device,
             settings.worker_batch_size,
+            tumor_checkpoint=tumor_checkpoint,
+            tumor_threshold=settings.tumor_threshold,
+            min_share=settings.her2_min_share,
         )
-    except (FileNotFoundError, RuntimeError) as exc:
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
         log.error("%s", exc)
         return 1
     log.info("model %s on %s, patches %s px @ %s um/px", model.version, model.device,
              model.spec.patch_size, model.spec.target_mpp)
+    if model.tumor is not None:
+        log.info("tumour model %s, threshold %s; HER2 by the %d %% rule over tumour patches",
+                 model.tumor_version, model.tumor_threshold, round(model.min_share * 100))
     try:
         count = run(settings, model, once=args.once)
     except KeyboardInterrupt:

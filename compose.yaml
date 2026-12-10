@@ -41,7 +41,8 @@ services:
 
   # Analysis worker: runs queued HER2 jobs. Not started by default because it
   # needs the ML image; enable with `--profile worker`, on a GPU add
-  # `-f compose.gpu.yaml`. Expects the checkpoint at ./models/her2.pt.
+  # `-f compose.gpu.yaml`. Expects the checkpoint at ./models/her2.pt and,
+  # optionally, the tumour model at ./models/tumor.pt.
   worker:
     profiles: ["worker"]
     build:
@@ -55,6 +56,8 @@ services:
       IHC_STORAGE_DIR: /storage
       IHC_LIBRARY_DIR: /data
       IHC_HER2_CHECKPOINT: /models/her2.pt
+      # Optional: without it HER2 is scored over all tissue patches.
+      IHC_TUMOR_CHECKPOINT: /models/tumor.pt
       IHC_WORKER_DEVICE: ${IHC_WORKER_DEVICE:-auto}
     volumes:
       - ${IHC_DATA_DIR:-./data}:/data:ro

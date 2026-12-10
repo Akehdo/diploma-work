@@ -101,8 +101,18 @@ class AnalysisIn(BaseModel):
 class AnalysisResultOut(BaseModel):
     model_version: str
     score: str
-    probabilities: dict[str, float]
-    patch_count: int
+    probabilities: dict[str, float] = Field(description="mean class probabilities over the counted patches")
+    patch_count: int = Field(description="tissue patches in the ROI")
+    basis: Literal["tumor", "all", "no_tumor"] | None = Field(
+        None,
+        description="patches the score was computed on: tumour patches; all tissue (no tumour model); "
+        "all tissue because the tumour model found none. None for results scored by the mean probability",
+    )
+    min_share: float | None = Field(None, description="the score is the highest class held by more than this share")
+    class_shares: dict[str, float] | None = Field(None, description="share of counted patches per predicted class")
+    counted_patches: int | None = None
+    tumor_patches: int | None = None
+    tumor_model_version: str | None = None
 
 
 class AnalysisOut(BaseModel):
@@ -144,3 +154,5 @@ class HeatmapOut(BaseModel):
     viewer_offset_x: int
     viewer_offset_y: int
     cells: list[list[float]] = Field(description="[col, row, p_class0, p_class1, ...]")
+    tumor: list[float] | None = Field(None, description="P(tumour) per cell, in the order of cells")
+    tumor_threshold: float | None = None

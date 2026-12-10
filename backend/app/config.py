@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     # Analysis worker (python -m ml worker). The checkpoint is a best.pt from a
     # training run (runs/<version>/best.pt), copied to models/her2.pt by default.
     her2_checkpoint: Path = REPO_ROOT / "models" / "her2.pt"
+    # Tumour / non-tumour model (python -m ml train on prepare-annotations
+    # output). Optional: without it HER2 is scored over all tissue patches.
+    tumor_checkpoint: Path | None = REPO_ROOT / "models" / "tumor.pt"
+    # A patch counts as tumour from this P(tumour) on.
+    tumor_threshold: float = 0.5
+    # 10 % rule: the score is the highest class held by more than this share
+    # of the tumour patches.
+    her2_min_share: float = 0.10
     # "cuda" fails at start without a GPU, "cpu" never uses one, "auto" picks.
     worker_device: str = "auto"
     worker_batch_size: int = 64
