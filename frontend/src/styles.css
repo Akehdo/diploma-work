@@ -147,7 +147,7 @@ button.danger, .danger { color: var(--danger); }
 .roi-list li.selected { border-color: var(--accent); }
 .roi-list input {
   font: inherit;
-  width: 130px;
+  width: 120px;
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -200,3 +200,18 @@ button.danger, .danger { color: var(--danger); }
 .legend-swatch { width: 12px; height: 12px; border-radius: 2px; }
 .legend-ramp { flex: 1; height: 10px; border-radius: 2px; }
 .heatmap-overlay { image-rendering: pixelated; pointer-events: none; }
+
+/* ROI labels and review */
+.roi-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.roi-list select {
+  font: inherit;
+  font-size: 12px;
+  margin-left: 4px;
+  padding: 1px 2px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+}
+.roi-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.draft-badge { color: #b26a00; margin-right: 6px; }

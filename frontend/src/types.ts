@@ -36,13 +36,25 @@ export interface Geometry {
   coordinates: Point[][];
 }
 
+/** What an ROI is for: an area to analyse or a tumour-model annotation. */
+export type RoiLabel = "analysis" | "tumor" | "non_tumor";
+/** Annotations drawn by a machine start as drafts until someone checks them. */
+export type RoiReview = "draft" | "verified";
+
 export interface RoiInput {
   name: string;
   kind: RoiKind;
   geometry: Geometry;
+  /** Omitted on update = unchanged. */
+  label?: RoiLabel;
+  review?: RoiReview;
+  author?: string;
 }
 
 export interface Roi extends RoiInput {
+  label: RoiLabel;
+  review: RoiReview;
+  author: string;
   id: string;
   slide_id: string;
   version: number;
