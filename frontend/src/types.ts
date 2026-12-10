@@ -67,12 +67,29 @@ export interface Roi extends RoiInput {
 
 export type AnalysisStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
 
+/** Which patches the HER2 score was computed on. */
+export type ScoreBasis = "tumor" | "all" | "no_tumor";
+
 export interface AnalysisResult {
   model_version: string;
   /** Predicted class name, e.g. "2+". */
   score: string;
+  /** Mean class probabilities over the counted patches. */
   probabilities: Record<string, number>;
+  /** Tissue patches in the ROI. */
   patch_count: number;
+  /**
+   * tumor: tumour patches only; all: every tissue patch (no tumour model);
+   * no_tumor: every tissue patch because the tumour model found none.
+   * null for old results scored by the highest mean probability.
+   */
+  basis: ScoreBasis | null;
+  /** The score is the highest class held by more than this share of the counted patches. */
+  min_share: number | null;
+  class_shares: Record<string, number> | null;
+  counted_patches: number | null;
+  tumor_patches: number | null;
+  tumor_model_version: string | null;
 }
 
 export interface Analysis {
@@ -113,4 +130,7 @@ export interface Heatmap {
   viewer_offset_y: number;
   /** [col, row, p_class0, p_class1, ...] */
   cells: number[][];
+  /** P(tumour) per cell, in the order of cells; null without a tumour model. */
+  tumor?: number[] | null;
+  tumor_threshold?: number | null;
 }

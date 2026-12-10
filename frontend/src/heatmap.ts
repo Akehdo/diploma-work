@@ -4,7 +4,7 @@
  */
 import type { Heatmap } from "./types";
 
-export type HeatmapMode = "class" | "score";
+export type HeatmapMode = "class" | "score" | "tumor";
 type Rgb = [number, number, number];
 
 /** Same colours as the PNG endpoint of the backend (app/routers/analyses.py). */
@@ -15,6 +15,15 @@ export const CLASS_COLORS: Record<string, Rgb> = {
   "3+": [211, 47, 47],
 };
 const FALLBACK: Rgb = [128, 128, 128];
+/** Same pink as tumour ROIs (roiLabels.ts). */
+export const TUMOR_COLOR: Rgb = [216, 27, 96];
+/** Patches the tumour model called non-tumour: the HER2 score ignores them. */
+export const IGNORED_ALPHA = 40;
+
+/** Tumour map: one hue, opacity from P(tumour). */
+export function tumorColor(p: number): [number, number, number, number] {
+  return [...TUMOR_COLOR, Math.round(25 + 195 * Math.min(Math.max(p, 0), 1))];
+}
 
 export function argmax(values: number[]): number {
   let best = 0;
@@ -64,16 +73,30 @@ export interface HeatmapPixels {
   data: Uint8ClampedArray;
 }
 
-/** RGBA buffer, `scale` pixels per cell; cells without a patch stay transparent. */
+/**
+ * RGBA buffer, `scale` pixels per cell; cells without a patch stay transparent.
+ * With tumour probabilities, the HER2 modes fade the non-tumour cells the
+ * score ignores; the "tumor" mode needs them and is empty without.
+ */
 export function renderHeatmapPixels(h: Heatmap, mode: HeatmapMode, scale = 1): HeatmapPixels {
   const width = h.cols * scale;
   const height = h.rows * scale;
   const data = new Uint8ClampedArray(width * height * 4);
-  for (const cell of h.cells) {
+  const tumor = h.tumor ?? null;
+  const threshold = h.tumor_threshold ?? 0.5;
+  for (let i = 0; i < h.cells.length; i++) {
+    const cell = h.cells[i];
     const col = cell[0];
     const row = cell[1];
     if (col < 0 || row < 0 || col >= h.cols || row >= h.rows) continue;
-    const rgba = cellColor(cell.slice(2), h.classes, mode);
+    let rgba: [number, number, number, number];
+    if (mode === "tumor") {
+      if (!tumor) continue;
+      rgba = tumorColor(tumor[i]);
+    } else {
+      rgba = cellColor(cell.slice(2), h.classes, mode);
+      if (tumor && tumor[i] < threshold) rgba[3] = Math.min(rgba[3], IGNORED_ALPHA);
+    }
     for (let dy = 0; dy < scale; dy++) {
       let offset = ((row * scale + dy) * width + col * scale) * 4;
       for (let dx = 0; dx < scale; dx++, offset += 4) data.set(rgba, offset);

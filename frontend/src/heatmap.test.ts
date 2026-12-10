@@ -6,8 +6,11 @@ import {
   expectedScore,
   heatmapPlacement,
   heatmapScale,
+  IGNORED_ALPHA,
   rampColor,
   renderHeatmapPixels,
+  TUMOR_COLOR,
+  tumorColor,
 } from "./heatmap";
 import type { Heatmap } from "./types";
 
@@ -86,5 +89,31 @@ describe("rendering", () => {
     expect(p.y).toBeCloseTo((42000 - 41472) / 97536);
     expect(p.width).toBeCloseTo((3 * 512) / 97536);
     expect(p.height).toBeCloseTo((2 * 512) / 97536);
+  });
+});
+
+describe("tumour probabilities", () => {
+  const withTumor: Heatmap = { ...map, tumor: [0.1, 0.9], tumor_threshold: 0.5 };
+  const alphaAt = (px: { width: number; data: Uint8ClampedArray }, col: number, row: number) =>
+    px.data[(row * px.width + col) * 4 + 3];
+
+  it("HER2 modes fade the cells the score ignores", () => {
+    const px = renderHeatmapPixels(withTumor, "class");
+    expect(alphaAt(px, 0, 0)).toBe(IGNORED_ALPHA);
+    expect(alphaAt(px, 2, 1)).toBeGreaterThan(IGNORED_ALPHA);
+    // Without a tumour model nothing is faded.
+    expect(alphaAt(renderHeatmapPixels(map, "class"), 0, 0)).toBeGreaterThan(IGNORED_ALPHA);
+  });
+
+  it("tumour mode: one hue, more opaque where tumour is likely", () => {
+    const px = renderHeatmapPixels(withTumor, "tumor");
+    expect(Array.from(px.data.slice(0, 3))).toEqual(TUMOR_COLOR);
+    expect(alphaAt(px, 2, 1)).toBeGreaterThan(alphaAt(px, 0, 0));
+    expect(tumorColor(1)[3]).toBe(220);
+    expect(tumorColor(-1)[3]).toBe(25);
+  });
+
+  it("tumour mode is empty without a tumour model", () => {
+    expect(renderHeatmapPixels(map, "tumor").data.every((v) => v === 0)).toBe(true);
   });
 });
