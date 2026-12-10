@@ -222,6 +222,29 @@ docker compose -f compose.yaml -f compose.gpu.yaml --profile worker up -d --buil
 
 Карта предсказаний: `GET /api/analyses/{id}/heatmap` отдаёт сетку в level 0 (`origin_x/y`, `step`, `cols`, `rows`) и `[col, row, p_0, p_1+, p_2+, p_3+]` по каждому патчу. `heatmap.png` отдаёт ту же сетку картинкой, по пикселю на патч, цвет по предсказанному классу: её растягивают на прямоугольник `origin + (cols, rows) * step` (в координатах просмотрщика вычесть `viewer_offset_x/y`).
 
+## Разметка опухоли
+
+Вторая модель отличает опухоль от остальной ткани. Она нужна, чтобы HER2 считался только по опухоли внутри ROI. Обучающие данные размечаются в самом приложении.
+
+У каждой ROI есть назначение: «Анализ» (по умолчанию), «Опухоль» или «Не опухоль». Оно выбирается в списке ROI, и область раскрашивается по нему. У разметки есть статус «черновик» или «проверено» и автор. Черновики рисуются бледнее. Подтвердить можно каждую область отдельно или все черновики слайда сразу.
+
+Начальная разметка 17 слайдов HER2match сделана Claude: области 0,5 мм просматривались при 2,2 и 0,7 мкм/px, и отмечались только однозначные участки. «Опухоль» — пласты и гнёзда атипичного эпителия. «Не опухоль» — фиброзная строма, сосуды, нормальные протоки и дольки, лимфоидные скопления. Сомнительные места пропускались. Это черновик (`review = draft`, `author = claude`): разметку не проверял патолог, поэтому модель на ней — прототип, а не валидированный инструмент.
+
+Выгрузка разметки в репозиторий (пути слайдов в файле относительно библиотеки):
+
+```powershell
+curl.exe -o backend/ml/annotations/tumor.json "http://localhost:8088/api/annotations"
+```
+
+`?include_drafts=false` оставляет только проверенные области. На GPU-сервере после `git pull`:
+
+```bash
+./scripts/tumor_pipeline.sh                  # черновики тоже идут в обучение
+VERIFIED_ONLY=1 ./scripts/tumor_pipeline.sh  # только проверенные
+```
+
+Скрипт режет размеченные области сеткой 256 px при 0.5 мкм/px (`python -m ml prepare-annotations`, [ml/configs/tumor.toml](backend/ml/configs/tumor.toml)) и обучает ResNet-18 ([ml/configs/train_tumor.toml](backend/ml/configs/train_tumor.toml)). Патч берётся, если он минимум на 75 % внутри области и минимум на 50 % покрыт тканью; с одной области берётся не больше 300 патчей. Слайды делятся на train / val / test (60 / 20 / 20) целиком, поэтому патчи одного слайда не попадают в разные части. В `metrics.json` уровень «slide» для этой модели означает «по размеченной области». Чекпоинт `runs/tumor-*/best.pt` содержит `task = "tumor"` и классы `non_tumor`, `tumor`.
+
 ## API
 
 | Метод | Путь | Описание |
@@ -235,7 +258,8 @@ docker compose -f compose.yaml -f compose.gpu.yaml --profile worker up -d --buil
 | `GET` | `/api/slides/{id}/image.dzi` | Описание Deep Zoom |
 | `GET` | `/api/slides/{id}/image_files/{level}/{col}_{row}.jpeg` | Тайл |
 | `GET` / `POST` | `/api/slides/{id}/rois` | Список / создание ROI |
-| `PUT` / `DELETE` | `/api/rois/{id}` | Изменение / удаление ROI |
+| `PUT` / `DELETE` | `/api/rois/{id}` | Изменение / удаление ROI (`label`, `review`, `author` необязательны: не переданы — не меняются) |
+| `GET` | `/api/annotations` | Разметка опухоли / не опухоли для обучения (`?include_drafts=false` — только проверенная) |
 | `POST` | `/api/rois/{id}/analyses` | Поставить ROI в очередь анализа: `{"kind": "her2"}` |
 | `GET` | `/api/analyses?slide_id=&roi_id=&status=` | Список заданий |
 | `GET` / `DELETE` | `/api/analyses/{id}` | Статус, прогресс и результат / удаление |
@@ -250,15 +274,17 @@ backend/
   app/
     main.py          приложение FastAPI
     config.py        настройки (IHC_*)
-    db.py, models.py SQLAlchemy: Slide, Roi, AnalysisJob, AnalysisResult
+    db.py, models.py SQLAlchemy: Slide, Roi, AnalysisJob, AnalysisResult; новые колонки добавляются при старте
     schemas.py       Pydantic-схемы API
     wsi.py           OpenSlide: открытие, кэш, превью, тайлы
     geometry.py      площадь, bbox, проверка границ
     patches.py       ROI -> сетка патчей, выбор уровня, отсев фона, чтение батчами
-    routers/         slides.py, rois.py, analyses.py
+    routers/         slides.py, rois.py, analyses.py, annotations.py
   ml/                python -m ml check | prepare | train | evaluate | mock
     her2match.py     CSV баллов, сплиты
     prepare_dataset.py  нарезка слайдов в патчи с манифестом
+    prepare_annotations.py  нарезка разметки опухоли в патчи
+    annotations/     tumor.json: разметка, выгруженная из приложения
     train.py         обучение и оценка классификатора HER2
     model.py         бэкбоны torchvision, формат чекпоинта
     metrics.py       accuracy, macro-F1, QWK, матрица ошибок
@@ -275,12 +301,14 @@ frontend/
     coords.ts        перевод координат просмотрщика <-> level 0
     heatmap.ts       карта предсказаний: цвета, пиксели, место на слайде
     useAnalyses.ts   задания анализа слайда с опросом статуса
+    roiLabels.ts     назначения ROI и их цвета
     components/      SlideList, SlideViewer, AnalysisPanel
 compose.yaml         Docker: db, backend, frontend, worker (профиль)
 compose.gpu.yaml     GPU для воркера анализа
 compose.ml.yaml      Docker: ML-пайплайн на GPU
 models/              чекпоинт для воркера, her2.pt (не в git)
-scripts/ml_pipeline.sh  сборка, проверка, нарезка и обучение одной командой
+scripts/ml_pipeline.sh  сборка, проверка, нарезка и обучение HER2 одной командой
+scripts/tumor_pipeline.sh  то же для модели опухоли по разметке
 IHC_slides/          слайды HER2match (не в git)
 data/                патчи и мок-данные (не в git)
 runs/                чекпоинты и метрики обучения (не в git)
@@ -289,5 +317,6 @@ storage/             загрузки, превью, SQLite (не в git)
 
 ## Дальше
 
-1. Обучить baseline HER2 на сервере и зафиксировать метрики.
-2. Ki-67, затем ER и PR.
+1. Обучить baseline HER2 и модель опухоли на сервере и зафиксировать метрики.
+2. Воркер: HER2 только по опухолевым патчам, правило 10 %, режим «Опухоль» на карте.
+3. Ki-67, затем ER и PR.
