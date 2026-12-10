@@ -5,7 +5,7 @@
 #   docker compose -f compose.ml.yaml run --rm ml prepare --config ml/configs/her2match.toml --workers 8
 #   docker compose -f compose.ml.yaml run --rm ml train --config ml/configs/train_her2.toml
 #
-# or all steps at once: ./scripts/ml_pipeline.sh
+# or all steps at once: ./scripts/ml_pipeline.sh (HER2), ./scripts/tumor_pipeline.sh (tumour model)
 name: ihc-ml
 
 services:
@@ -25,6 +25,8 @@ services:
       - ./runs:/workspace/runs
       # Configs from the checkout, so they can be edited without a rebuild.
       - ./backend/ml/configs:/workspace/backend/ml/configs:ro
+      # Tumour annotations exported from the app (ml prepare-annotations).
+      - ./backend/ml/annotations:/workspace/backend/ml/annotations:ro
       # Pretrained ImageNet weights, downloaded once.
       - torch-cache:/cache/torch
     # DataLoader workers pass batches through shared memory; Docker's 64 MB default is too small.

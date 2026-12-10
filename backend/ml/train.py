@@ -7,6 +7,11 @@ score is the argmax of the mean patch probabilities. After each epoch the
 model is evaluated on the validation split; the best epoch (by
 ``select_metric``) is saved and finally evaluated on validation and test.
 
+The classes and the task name come from the dataset's config.json, so the
+same script trains the tumour / non-tumour model on the output of
+``ml prepare-annotations``. Its manifest has a ``group`` column (the
+annotated region); "slide" metrics are then computed per region.
+
 Run directory ``<runs_dir>/<model_version>/``:
 
     best.pt / last.pt           checkpoints (ml.model.load_checkpoint)
@@ -247,10 +252,11 @@ def predict(
     loader: DataLoader,
     device: torch.device,
     amp: bool,
+    n_classes: int = len(SCORES),
 ) -> tuple[np.ndarray, float]:
     """Softmax probabilities in dataset order and the mean cross-entropy."""
     model.eval()
-    probs = np.zeros((len(loader.dataset), len(SCORES)), dtype=np.float32)
+    probs = np.zeros((len(loader.dataset), n_classes), dtype=np.float32)
     loss_sum, count = 0.0, 0
     criterion = nn.CrossEntropyLoss(reduction="sum")
     for images, labels, index in loader:
@@ -266,12 +272,12 @@ def predict(
 
 
 def slide_level(rows: list[dict], probs: np.ndarray) -> list[dict]:
-    """Mean patch probability per slide -> predicted slide score."""
-    by_slide: dict[int, list[int]] = defaultdict(list)
+    """Mean patch probability per slide (or per ``group``) -> predicted label."""
+    by_slide: dict[int | str, list[int]] = defaultdict(list)
     for i, r in enumerate(rows):
-        by_slide[r["slide_id"]].append(i)
+        by_slide[r.get("group") or r["slide_id"]].append(i)
     result = []
-    for slide_id in sorted(by_slide):
+    for slide_id in sorted(by_slide, key=str):
         idx = by_slide[slide_id]
         mean = probs[idx].mean(axis=0)
         result.append(
@@ -286,12 +292,14 @@ def slide_level(rows: list[dict], probs: np.ndarray) -> list[dict]:
     return result
 
 
-def evaluate_split(rows: list[dict], probs: np.ndarray, loss: float | None = None) -> dict:
+def evaluate_split(
+    rows: list[dict], probs: np.ndarray, loss: float | None = None, classes: tuple[str, ...] = SCORES
+) -> dict:
     patch_pred = probs.argmax(axis=1)
     slides = slide_level(rows, probs)
     out = {
-        "patch": summarize([r["label"] for r in rows], patch_pred, SCORES),
-        "slide": summarize([s["label"] for s in slides], [s["pred"] for s in slides], SCORES),
+        "patch": summarize([r["label"] for r in rows], patch_pred, classes),
+        "slide": summarize([s["label"] for s in slides], [s["pred"] for s in slides], classes),
     }
     if loss is not None:
         out["loss"] = loss
@@ -305,18 +313,20 @@ def metric_value(metrics: dict, name: str) -> float:
     return metrics[level][key]
 
 
-def write_predictions(run_dir: Path, split: str, rows: list[dict], probs: np.ndarray) -> None:
+def write_predictions(
+    run_dir: Path, split: str, rows: list[dict], probs: np.ndarray, classes: tuple[str, ...] = SCORES
+) -> None:
     with (run_dir / f"predictions_{split}.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["path", "slide_id", "label", "pred", *[f"p_{s}" for s in SCORES]])
+        writer.writerow(["path", "slide_id", "label", "pred", *[f"p_{s}" for s in classes]])
         for r, p in zip(rows, probs):
             writer.writerow([r["path"], r["slide_id"], r["label"], int(p.argmax()), *np.round(p, 5)])
     with (run_dir / f"slides_{split}.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["slide_id", "score", "pred_score", "patches", *[f"p_{s}" for s in SCORES]])
+        writer.writerow(["slide_id", "score", "pred_score", "patches", *[f"p_{s}" for s in classes]])
         for s in slide_level(rows, probs):
             writer.writerow(
-                [s["slide_id"], SCORES[s["label"]], SCORES[s["pred"]], s["patches"], *np.round(s["probs"], 5)]
+                [s["slide_id"], classes[s["label"]], classes[s["pred"]], s["patches"], *np.round(s["probs"], 5)]
             )
 
 
@@ -362,7 +372,9 @@ def train(config: TrainConfig) -> Path:
         json.loads(dataset_config_path.read_text(encoding="utf-8")) if dataset_config_path.exists() else {}
     )
 
-    version = config.run_name or f"her2-{config.backbone}-{datetime.now():%Y%m%d-%H%M%S}"
+    classes = tuple(dataset_config.get("classes", SCORES))
+    task = dataset_config.get("task", "her2")
+    version = config.run_name or f"{task}-{config.backbone}-{datetime.now():%Y%m%d-%H%M%S}"
     run_dir = config.runs_dir / version
     run_dir.mkdir(parents=True, exist_ok=False)
     log = Logger(run_dir / "train.log")
@@ -372,15 +384,15 @@ def train(config: TrainConfig) -> Path:
 
     log(f"Run {version} on {device}" + (f" ({torch.cuda.get_device_name(device)})" if device.type == "cuda" else ""))
     for s, part in splits.items():
-        per_score = Counter(SCORES[r["label"]] for r in part)
+        per_score = Counter(classes[r["label"]] for r in part)
         slides = len({r["slide_id"] for r in part})
-        log(f"  {s:<5} {slides:>3} slides {len(part):>7} patches  " + " ".join(f"{k}:{per_score[k]}" for k in SCORES))
+        log(f"  {s:<5} {slides:>3} slides {len(part):>7} patches  " + " ".join(f"{k}:{per_score[k]}" for k in classes))
 
     loaders = {
         "train": make_loader(splits["train"], config.patches_dir, config, True, device),
         "val": make_loader(splits["val"], config.patches_dir, config, False, device),
     }
-    model = build_model(config.backbone, len(SCORES), config.pretrained).to(device)
+    model = build_model(config.backbone, len(classes), config.pretrained).to(device)
     if device.type == "cuda":
         model = model.to(memory_format=torch.channels_last)
     normalize = Normalize().to(device)
@@ -389,7 +401,7 @@ def train(config: TrainConfig) -> Path:
     if config.balance == "loss":
         counts = Counter(r["label"] for r in splits["train"])
         class_weights = torch.tensor(
-            [len(splits["train"]) / (len(SCORES) * max(counts[c], 1)) for c in range(len(SCORES))],
+            [len(splits["train"]) / (len(classes) * max(counts[c], 1)) for c in range(len(classes))],
             dtype=torch.float32,
             device=device,
         )
@@ -401,8 +413,9 @@ def train(config: TrainConfig) -> Path:
     patch_spec = dataset_config.get("patch", {})
     meta_base = {
         "model_version": version,
+        "task": task,
         "backbone": config.backbone,
-        "classes": list(SCORES),
+        "classes": list(classes),
         "normalization": {"mean": IMAGENET_MEAN, "std": IMAGENET_STD},
         "patch_size": patch_spec.get("patch_size"),
         "target_mpp": patch_spec.get("target_mpp"),
@@ -437,8 +450,8 @@ def train(config: TrainConfig) -> Path:
             correct += (logits.argmax(1) == labels).sum().item()
             seen += labels.numel()
 
-        probs, val_loss = predict(model, normalize, loaders["val"], device, config.amp)
-        val = evaluate_split(splits["val"], probs, val_loss)
+        probs, val_loss = predict(model, normalize, loaders["val"], device, config.amp, len(classes))
+        val = evaluate_split(splits["val"], probs, val_loss, classes)
         value = metric_value(val, config.select_metric)
         improved = value > best_value
         record = {
@@ -497,6 +510,7 @@ def evaluate_run(
     rows = read_manifest(patches_dir)
     eval_config = TrainConfig(patches_dir=patches_dir, batch_size=batch_size, num_workers=num_workers, augment=False)
 
+    classes = tuple(meta["classes"])
     results = {"model_version": meta["model_version"], "checkpoint": checkpoint, "epoch": meta["epoch"]}
     for split in split_names:
         part = [r for r in rows if r["split"] == split]
@@ -504,17 +518,17 @@ def evaluate_run(
             log(f"{split}: no patches, skipped")
             continue
         loader = make_loader(part, patches_dir, eval_config, False, device)
-        probs, loss = predict(model, normalize, loader, device, amp)
-        metrics = evaluate_split(part, probs, loss)
+        probs, loss = predict(model, normalize, loader, device, amp, len(classes))
+        metrics = evaluate_split(part, probs, loss, classes)
         results[split] = metrics
-        write_predictions(run_dir, split, part, probs)
+        write_predictions(run_dir, split, part, probs, classes)
         log(
             f"\n{split}: patch acc {metrics['patch']['accuracy']:.3f} f1 {metrics['patch']['macro_f1']:.3f} "
             f"qwk {metrics['patch']['qwk']:.3f} | slide acc {metrics['slide']['accuracy']:.3f} "
             f"f1 {metrics['slide']['macro_f1']:.3f} qwk {metrics['slide']['qwk']:.3f} "
             f"({metrics['slide']['n']} slides)"
         )
-        log("slide-level confusion matrix:\n" + format_confusion(metrics["slide"]["confusion_matrix"], SCORES))
+        log("slide-level confusion matrix:\n" + format_confusion(metrics["slide"]["confusion_matrix"], classes))
     (run_dir / "metrics.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     return results
 

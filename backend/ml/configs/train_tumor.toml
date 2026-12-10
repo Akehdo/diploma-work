@@ -1,0 +1,21 @@
+# Tumour / non-tumour classifier on the output of `ml prepare-annotations`.
+[data]
+patches_dir = "data/tumor_patches"
+
+[model]
+backbone = "resnet18"
+pretrained = true
+
+[train]
+epochs = 15
+batch_size = 128
+lr = 3e-4
+balance = "sampler"
+# "Slide" metrics are per annotated region for this dataset.
+select_metric = "patch_macro_f1"
+early_stopping = 4
+device = "cuda"
+num_workers = 8
+
+[output]
+runs_dir = "runs"

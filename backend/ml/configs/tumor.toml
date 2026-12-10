@@ -1,0 +1,26 @@
+# Tumour / non-tumour patches from the annotations exported by the app:
+#   curl -o backend/ml/annotations/tumor.json "http://localhost:8088/api/annotations"
+# then on the training machine
+#   python -m ml prepare-annotations --config ml/configs/tumor.toml
+seed = 42
+
+[data]
+annotations = "backend/ml/annotations/tumor.json"
+# Slide paths in the file are relative to the slide library (IHC_DATA_DIR).
+root = "IHC_slides"
+# Draft regions are machine pre-annotations nobody has checked yet;
+# set false (or pass --verified-only) once enough regions are reviewed.
+include_drafts = true
+fractions = { train = 0.6, val = 0.2, test = 0.2 }
+
+[patches]
+# Same scale as the HER2 model, so both run on one grid in the worker.
+patch_size = 256
+target_mpp = 0.5
+min_roi_fraction = 0.75
+min_tissue_fraction = 0.5
+max_per_roi = 300
+quality = 95
+
+[output]
+dir = "data/tumor_patches"

@@ -3,6 +3,7 @@
 Commands:
     check      GPU, libraries, dataset and patches
     prepare    cut slides into labelled patches (ml.prepare_dataset)
+    prepare-annotations  cut tumour / non-tumour regions into patches (ml.prepare_annotations)
     train      train the HER2 classifier (ml.train)
     evaluate   evaluate a run (ml.evaluate)
     worker     run queued analysis jobs from the API (ml.worker)
@@ -17,6 +18,7 @@ import sys
 COMMANDS = {
     "check": "ml.check_env",
     "prepare": "ml.prepare_dataset",
+    "prepare-annotations": "ml.prepare_annotations",
     "train": "ml.train",
     "evaluate": "ml.evaluate",
     "worker": "ml.worker",
