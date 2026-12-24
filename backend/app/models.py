@@ -106,7 +106,7 @@ class AnalysisJob(Base):
     roi_id: Mapped[str | None] = mapped_column(
         ForeignKey("rois.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    kind: Mapped[str] = mapped_column(String(16))  # her2 (ki67, er, pr later)
+    kind: Mapped[str] = mapped_column(String(16))  # her2 | ki67 | er | pr
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
     cancel_requested: Mapped[bool] = mapped_column(default=False)
 

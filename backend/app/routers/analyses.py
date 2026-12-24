@@ -28,6 +28,13 @@ CLASS_COLORS = {
     "1+": (251, 192, 45),
     "2+": (245, 124, 0),
     "3+": (211, 47, 47),
+    # Ki-67 nuclei, same as frontend/src/heatmap.ts.
+    "negative": (67, 160, 71),
+    "positive": (229, 57, 53),
+    # ER / PR intensity of positive nuclei.
+    "weak": (253, 216, 53),
+    "moderate": (245, 124, 0),
+    "strong": (183, 28, 28),
 }
 OVERLAY_ALPHA = 150
 # Patches the tumour model called non-tumour, which the score ignores.

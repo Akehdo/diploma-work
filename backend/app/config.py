@@ -31,10 +31,16 @@ class Settings(BaseSettings):
 
     # Analysis worker (python -m ml worker). The checkpoint is a best.pt from a
     # training run (runs/<version>/best.pt), copied to models/her2.pt by default.
+    # Slide-level HER2 model (python -m ml mil export): used for HER2 when the
+    # file is there; otherwise the patch classifier her2_checkpoint is.
+    her2_mil_checkpoint: Path | None = REPO_ROOT / "models" / "her2-mil.pt"
     her2_checkpoint: Path = REPO_ROOT / "models" / "her2.pt"
     # Tumour / non-tumour model (python -m ml train on prepare-annotations
     # output). Optional: without it HER2 is scored over all tissue patches.
     tumor_checkpoint: Path | None = REPO_ROOT / "models" / "tumor.pt"
+    # Nucleus detector for Ki-67 (python -m ml train-nuclei), runs/<version>/best.pt
+    # copied to models/ki67.pt. Optional: without it Ki-67, ER and PR jobs wait in the queue.
+    ki67_checkpoint: Path | None = REPO_ROOT / "models" / "ki67.pt"
     # A patch counts as tumour from this P(tumour) on.
     tumor_threshold: float = 0.5
     # 10 % rule: the score is the highest class held by more than this share
