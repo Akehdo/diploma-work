@@ -1,0 +1,15 @@
+# BCData (Ki-67, 1338 ROIs from 394 slides, authors' split) -> images and nucleus points at 0.5 um/px.
+# Relative paths are resolved from the repository root.
+
+[dataset]
+# BCData.zip from https://sites.google.com/view/bcdataset (non-commercial research use).
+source = "bcdata/BCData.zip"
+
+[patches]
+# Reported for the set (40x).
+source_mpp = 0.2239
+# The scale of the HER2 model and the analysis grid; nuclei are ~15-20 px here.
+target_mpp = 0.5
+
+[output]
+dir = "data/bcdata_nuclei"

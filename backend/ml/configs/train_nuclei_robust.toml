@@ -1,0 +1,35 @@
+# train_nuclei.toml with simulated staining and scanning of other labs (run ki67-nuclei-2).
+# Relative paths are resolved from the repository root.
+
+[data]
+data_dir = "data/bcdata_nuclei"
+
+[model]
+# resnet18 | resnet34 | resnet50, ImageNet weights.
+encoder = "resnet34"
+pretrained = true
+
+[train]
+epochs = 60
+batch_size = 16
+# Training crops; BCData images are ~287 px at 0.5 um/px.
+crop = 256
+lr = 3e-4
+weight_decay = 1e-4
+# Target peak width, merge distance of detections and matching radius, in micrometres.
+sigma_um = 1.5
+min_distance_um = 3.0
+match_radius_um = 5.0
+augment = true
+stain_augment = 0.05
+# Simulated staining and scanning of other labs, and nucleus size x0.77-1.3.
+strong_augment = true
+scale_jitter = 1.3
+early_stopping = 15
+seed = 42
+device = "cuda"
+amp = true
+num_workers = 8
+
+[output]
+runs_dir = "runs"

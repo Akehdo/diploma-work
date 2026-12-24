@@ -6,6 +6,9 @@ Commands:
     prepare-nabi  HER2-IHC-40x tiles into labelled patches (ml.prepare_nabi)
     prepare-adel  ADEL slide tiles into labelled patches (ml.prepare_adel)
     merge-patches  train on several prepared datasets (ml.merge_patches)
+    prepare-bcdata  BCData Ki-67 images and nucleus points (ml.prepare_bcdata)
+    train-nuclei  train the nucleus detector for Ki-67 / ER / PR (ml.nuclei)
+    allred-eval  ER / PR Allred score with the nucleus detector on the Ternopil fields (ml.allred)
     prepare-annotations  cut tumour / non-tumour regions into patches (ml.prepare_annotations)
     train      train the HER2 classifier (ml.train)
     evaluate   evaluate a run (ml.evaluate)
@@ -25,6 +28,9 @@ COMMANDS = {
     "prepare-nabi": "ml.prepare_nabi",
     "prepare-adel": "ml.prepare_adel",
     "merge-patches": "ml.merge_patches",
+    "prepare-bcdata": "ml.prepare_bcdata",
+    "train-nuclei": "ml.nuclei",
+    "allred-eval": "ml.allred",
     "prepare-annotations": "ml.prepare_annotations",
     "train": "ml.train",
     "evaluate": "ml.evaluate",
