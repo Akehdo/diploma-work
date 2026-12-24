@@ -3,9 +3,13 @@
 Commands:
     check      GPU, libraries, dataset and patches
     prepare    cut slides into labelled patches (ml.prepare_dataset)
+    prepare-nabi  HER2-IHC-40x tiles into labelled patches (ml.prepare_nabi)
+    prepare-adel  ADEL slide tiles into labelled patches (ml.prepare_adel)
+    merge-patches  train on several prepared datasets (ml.merge_patches)
     prepare-annotations  cut tumour / non-tumour regions into patches (ml.prepare_annotations)
     train      train the HER2 classifier (ml.train)
     evaluate   evaluate a run (ml.evaluate)
+    external   score slides of another dataset with a run (ml.external)
     worker     run queued analysis jobs from the API (ml.worker)
     mock       write a small fake HER2match (ml.mock_dataset)
 """
@@ -18,9 +22,13 @@ import sys
 COMMANDS = {
     "check": "ml.check_env",
     "prepare": "ml.prepare_dataset",
+    "prepare-nabi": "ml.prepare_nabi",
+    "prepare-adel": "ml.prepare_adel",
+    "merge-patches": "ml.merge_patches",
     "prepare-annotations": "ml.prepare_annotations",
     "train": "ml.train",
     "evaluate": "ml.evaluate",
+    "external": "ml.external",
     "worker": "ml.worker",
     "mock": "ml.mock_dataset",
 }

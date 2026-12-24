@@ -122,3 +122,40 @@ def test_cuda_device_fails_clearly_without_gpu() -> None:
 def test_cli_help() -> None:
     assert ml_main(["--help"]) == 0
     assert ml_main(["nope"]) == 2
+
+
+def test_stain_augment_keeps_range_and_white() -> None:
+    from ml.train import stain_augment
+
+    torch.manual_seed(0)
+    x = torch.rand(4, 3, 16, 16) * 255
+    assert torch.equal(stain_augment(x, 0.0), x)
+    y = stain_augment(x, 0.05)
+    assert y.shape == x.shape and float(y.min()) >= 0 and float(y.max()) <= 255
+    assert not torch.allclose(y, x)
+    # Background stays near white: the jitter is small next to its zero stain density.
+    white = torch.full((2, 3, 8, 8), 255.0)
+    assert float((stain_augment(white, 0.05) - white).abs().max()) < 40
+    with pytest.raises(ValueError, match="stain_augment"):
+        TrainConfig(patches_dir=Path("."), stain_augment=1.5).validate()
+
+
+def test_fine_tune_from_checkpoint_and_score_test_split(patches_dir: Path, tmp_path: Path) -> None:
+    from ml.external import evaluate_external
+
+    options = dict(patches_dir=patches_dir, backbone="resnet18", pretrained=False, epochs=1, batch_size=8,
+                   device="cpu", num_workers=0, early_stopping=0, runs_dir=tmp_path / "runs")
+    base = train(TrainConfig(**options, run_name="base"))
+    tuned = train(TrainConfig(**options, run_name="tuned", init_checkpoint=base / "best.pt", stain_augment=0.05))
+    assert "starting from" in (tuned / "train.log").read_text(encoding="utf-8")
+    saved = json.loads((tuned / "config.json").read_text(encoding="utf-8"))["train"]
+    assert saved["init_checkpoint"] == str(base / "best.pt") and saved["stain_augment"] == 0.05
+
+    with pytest.raises(ValueError, match="needs resnet34"):
+        train(TrainConfig(**{**options, "backbone": "resnet34"}, run_name="bad", init_checkpoint=base / "best.pt"))
+
+    report = evaluate_external(tuned, patches_dir, device="cpu", num_workers=0, splits=("test",))
+    assert report["splits"] == ["test"] and report["slide"]["n"] == 4
+    assert (tuned / f"external_{patches_dir.name}_test.json").exists()
+    with pytest.raises(ValueError, match="no patches"):
+        evaluate_external(tuned, patches_dir, device="cpu", num_workers=0, splits=("nope",))

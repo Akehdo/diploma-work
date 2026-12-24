@@ -7,3 +7,7 @@ torch==2.11.0+cu128
 torchvision==0.26.0+cu128
 # Writes the synthetic slides of `python -m ml mock`.
 tifffile==2026.11.26
+# Reads the point annotations of BCData (`python -m ml prepare-bcdata`).
+h5py==3.16.0
+# Reads the slides of TUM-HER2-TwoScans (`python -m ml prepare-tum`).
+pyarrow==27.0.0

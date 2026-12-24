@@ -20,8 +20,26 @@ dist/
 # HER2match slides unpacked in the repo root
 /IHC_slides/
 
+# Python and caches of scripts/server.sh, downloaded archives
+/.tools/
+/downloads/
+
+# HER2-IHC-40x archive (Nabi et al.)
+/nabi/
+
 # training runs (checkpoints, metrics)
 /runs/
 
 # trained models used by the analysis worker (models/her2.pt)
 /models/
+
+# ADEL HER2 dataset (labels zip from Zenodo, tile archives from Hugging Face)
+/adel/
+
+# BCData Ki-67 dataset (Google Drive, MICCAI 2020)
+/bcdata/
+/ternopil/
+
+# TUM-HER2-TwoScans: the licence forbids sharing it
+/tum/
+.hf_token

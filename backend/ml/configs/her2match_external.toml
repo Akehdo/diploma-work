@@ -1,0 +1,30 @@
+# HER2match as an external test: like her2match.toml, but writes nothing into the repository.
+# Relative paths are resolved from the repository root.
+seed = 42
+
+[dataset]
+# IHC_slides.zip unpacked in the repository root; put HER2match_scores.csv next to IHC/.
+root = "IHC_slides"
+scores_csv = "HER2match_scores.csv"
+# Template relative to root; {id} is the "slide ID" column of the CSV.
+# Adjust if the unpacked IHC_slides.zip uses different names.
+slide_path = "IHC/{id:03d}.mrxs"
+# "authors": the CSV "set" column (split by case, as in the paper).
+# "stratified": a new seeded split by HER2 score with the fractions below.
+split_mode = "authors"
+fractions = { train = 0.6, val = 0.15, test = 0.25 }
+
+[patches]
+patch_size = 256
+target_mpp = 0.5
+min_tissue_fraction = 0.5
+# Optical density catches pale hematoxylin-only tissue of HER2 0 / 1+ slides.
+tissue_method = "od"
+thumbnail_size = 2048
+# Random, seeded subset per slide; 0 keeps every tissue patch.
+max_per_slide = 2000
+format = "jpg"
+quality = 95
+
+[output]
+dir = "data/her2match_patches"

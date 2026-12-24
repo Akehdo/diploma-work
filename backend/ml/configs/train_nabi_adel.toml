@@ -1,0 +1,40 @@
+# HER2 classifier on ADEL (split by slide) plus all of HER2-IHC-40x in train.
+# Patches: `ml prepare-adel`, `ml prepare-nabi`, then
+#   python -m ml merge-patches --main ../data/adel_patches --extra ../data/nabi_patches --out ../data/nabi_adel_patches
+# Relative paths are resolved from the repository root.
+# Any value can be overridden from the command line: --epochs, --batch-size, --device.
+
+[data]
+patches_dir = "data/nabi_adel_patches"
+
+[model]
+# resnet18 | resnet34 | resnet50 | efficientnet_b0 | convnext_tiny
+backbone = "resnet50"
+# ImageNet weights, downloaded once into $TORCH_HOME.
+pretrained = true
+
+[train]
+epochs = 20
+# ~8 GB of GPU memory for resnet50 at 256 px with AMP; lower it on smaller GPUs.
+batch_size = 64
+lr = 3e-4
+weight_decay = 1e-4
+warmup_epochs = 1
+# Oversample rare HER2 scores so every batch is roughly balanced.
+balance = "sampler"
+# 0 = one pass over the training patches per epoch.
+samples_per_epoch = 0
+augment = true
+# Two labs and scanners: jitter the stains so neither is memorised.
+stain_augment = 0.05
+# Validation is ADEL only (63 slides with ids): select on slide-level QWK.
+select_metric = "slide_qwk"
+early_stopping = 5
+seed = 42
+# Fails with a clear message if no GPU is visible; "auto" falls back to CPU.
+device = "cuda"
+amp = true
+num_workers = 8
+
+[output]
+runs_dir = "runs"

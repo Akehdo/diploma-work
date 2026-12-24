@@ -1,0 +1,20 @@
+# HER2-IHC-40x (Nabi et al., 2025), slide-level split -> 256 px patches at 0.5 um/px.
+# Relative paths are resolved from the repository root.
+seed = 42
+
+[dataset]
+# Folder with her2-ihc-40x-wsi.zip from https://zenodo.org/records/15179608, or
+# with the train_data_wsi.zip and test_data_wsi.zip from inside it (not both). NOT her2-ihc-40x-patch.zip: it leaks slides into test.
+source = "nabi"
+# Contiguous run of file numbers per class; the release has no slide ids.
+val_fraction = 0.15
+
+[patches]
+# Real scale of the 1024 px tiles; the "40x" in the name suggests 0.25.
+source_mpp = 0.125
+patch_size = 256
+target_mpp = 0.5
+quality = 95
+
+[output]
+dir = "data/nabi_patches"
