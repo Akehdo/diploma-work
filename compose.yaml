@@ -39,6 +39,39 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Analysis worker: runs queued HER2 and Ki-67 jobs. Not started by default
+  # because it needs the ML image; enable with `--profile worker`, on a GPU add
+  # `-f compose.gpu.yaml`. Uses ./models/her2-mil.pt, or ./models/her2.pt
+  # (with the optional tumour model ./models/tumor.pt) without it, and ./models/ki67.pt; at least one must be there.
+  worker:
+    profiles: ["worker"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.ml
+    image: ihc-ml:latest
+    command: ["worker"]
+    environment:
+      IHC_DATABASE_URL: postgresql+psycopg://ihc:${POSTGRES_PASSWORD:-ihc}@db:5432/ihc
+      # Same paths as in the backend container, so stored slide paths resolve.
+      IHC_STORAGE_DIR: /storage
+      IHC_LIBRARY_DIR: /data
+      # Slide-level HER2 model; without the file the patch classifier below is used.
+      IHC_HER2_MIL_CHECKPOINT: ${IHC_HER2_MIL_CHECKPOINT-/models/her2-mil.pt}
+      IHC_HER2_CHECKPOINT: /models/her2.pt
+      # Optional: without it HER2 is scored over all tissue patches.
+      IHC_TUMOR_CHECKPOINT: /models/tumor.pt
+      # Nucleus detector; without it Ki-67 jobs stay queued.
+      IHC_KI67_CHECKPOINT: /models/ki67.pt
+      IHC_WORKER_DEVICE: ${IHC_WORKER_DEVICE:-auto}
+    volumes:
+      - ${IHC_DATA_DIR:-./data}:/data:ro
+      - storage:/storage:ro
+      - ./models:/models:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
   storage:

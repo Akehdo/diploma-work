@@ -1,0 +1,19 @@
+# Fake HER2match from `python -m ml.mock_dataset --out ../data/mock_her2match`.
+seed = 42
+
+[dataset]
+root = "data/mock_her2match"
+scores_csv = "HER2match_scores.csv"
+slide_path = "raw/IHC/{id:03d}.tif"
+split_mode = "authors"
+
+[patches]
+patch_size = 256
+target_mpp = 0.5
+min_tissue_fraction = 0.5
+max_per_slide = 50
+format = "jpg"
+quality = 95
+
+[output]
+dir = "data/mock_her2match_patches"

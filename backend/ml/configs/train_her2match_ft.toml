@@ -1,0 +1,38 @@
+# Fine-tune the HER2-IHC-40x model on HER2match (authors' split: 6 train, 6 val, 5 test slides).
+# Patches come from `ml prepare --config ml/configs/her2match_external.toml`.
+# Relative paths are resolved from the repository root.
+# Score the 5 held-out slides afterwards with:
+#   python -m ml external --run ../runs/<run> --patches-dir ../data/her2match_patches \
+#       --tumor-checkpoint ../models/tumor.pt --splits test
+
+[data]
+patches_dir = "data/her2match_patches"
+
+[model]
+backbone = "resnet50"
+# Not used: the weights come from init_checkpoint.
+pretrained = false
+init_checkpoint = "runs/her2-nabi-1/best.pt"
+
+[train]
+epochs = 15
+batch_size = 64
+# Lower than from ImageNet: the model already knows HER2 and should only adapt to this lab.
+lr = 1e-4
+weight_decay = 1e-4
+warmup_epochs = 1
+balance = "sampler"
+samples_per_epoch = 0
+augment = true
+# Other strengths of hematoxylin and DAB than in the training slides.
+stain_augment = 0.05
+# Slide ids exist here, but 6 validation slides are too few to select on.
+select_metric = "patch_macro_f1"
+early_stopping = 5
+seed = 42
+device = "cuda"
+amp = true
+num_workers = 8
+
+[output]
+runs_dir = "runs"

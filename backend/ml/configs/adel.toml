@@ -1,0 +1,25 @@
+# ADEL HER2 dataset (418 slides, Kazakhstan) -> 256 px patches at 0.5 um/px, split by slide.
+# Relative paths are resolved from the repository root.
+seed = 42
+
+[dataset]
+# her2_dataset.zip from https://zenodo.org/records/15872690 (only labels.csv is used).
+labels = "adel/her2_dataset.zip"
+# data/HER2_*.tar.gz from https://huggingface.co/datasets/aidosSarsembayev/adel_dataset_1
+source = "adel/archives"
+fractions = { train = 0.7, val = 0.15, test = 0.15 }
+
+[patches]
+# Not stored in the tiles; usual for the KFB PRO 120 at 40x and consistent with nuclei sizes.
+source_mpp = 0.25
+patch_size = 256
+target_mpp = 0.5
+# Optical density of the darkest channel; ADEL glass is ~0.02 (99th pct 0.03), pale tissue from ~0.05.
+tissue_threshold = 0.05
+min_tissue_fraction = 0.5
+# 418 slides x 300 = up to ~125k patches.
+max_per_slide = 300
+quality = 95
+
+[output]
+dir = "data/adel_patches"

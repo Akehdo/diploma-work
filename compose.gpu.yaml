@@ -1,0 +1,18 @@
+# GPU for the analysis worker:
+#   docker compose -f compose.yaml -f compose.gpu.yaml --profile worker up -d --build
+# IHC_GPU must name the card: its UUID on a shared server, 0 on a single-GPU machine.
+# Needs the NVIDIA driver and NVIDIA Container Toolkit (Docker Desktop: WSL 2 backend).
+services:
+  worker:
+    environment:
+      # Fail at start instead of silently running on CPU.
+      IHC_WORKER_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              # One card, by UUID (`nvidia-smi -L`) or index. No default: on a shared
+              # server "all" or "0" would take somebody else's GPU.
+              device_ids: ["${IHC_GPU:?set IHC_GPU to your GPU UUID, see nvidia-smi -L}"]
+              capabilities: [gpu]

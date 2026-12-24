@@ -1,0 +1,36 @@
+# HER2 classifier on patches from `python -m ml prepare --config ml/configs/her2match.toml`.
+# Relative paths are resolved from the repository root.
+# Any value can be overridden from the command line: --epochs, --batch-size, --device.
+
+[data]
+patches_dir = "data/her2match_patches"
+
+[model]
+# resnet18 | resnet34 | resnet50 | efficientnet_b0 | convnext_tiny
+backbone = "resnet50"
+# ImageNet weights, downloaded once into $TORCH_HOME.
+pretrained = true
+
+[train]
+epochs = 20
+# ~8 GB of GPU memory for resnet50 at 256 px with AMP; lower it on smaller GPUs.
+batch_size = 64
+lr = 3e-4
+weight_decay = 1e-4
+warmup_epochs = 1
+# Oversample rare HER2 scores so every batch is roughly balanced.
+balance = "sampler"
+# 0 = one pass over the training patches per epoch.
+samples_per_epoch = 0
+augment = true
+# Few validation slides, so select on patch-level macro-F1 (slide metrics are logged too).
+select_metric = "patch_macro_f1"
+early_stopping = 5
+seed = 42
+# Fails with a clear message if no GPU is visible; "auto" falls back to CPU.
+device = "cuda"
+amp = true
+num_workers = 8
+
+[output]
+runs_dir = "runs"

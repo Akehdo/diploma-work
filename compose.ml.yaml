@@ -1,0 +1,51 @@
+# ML pipeline on a GPU server. Needs the NVIDIA driver and NVIDIA Container Toolkit.
+#
+#   docker compose -f compose.ml.yaml build
+#   docker compose -f compose.ml.yaml run --rm ml check
+#   docker compose -f compose.ml.yaml run --rm ml prepare --config ml/configs/her2match.toml --workers 8
+#   docker compose -f compose.ml.yaml run --rm ml train --config ml/configs/train_her2.toml
+#
+# or all steps at once: ./scripts/ml_pipeline.sh (HER2), ./scripts/tumor_pipeline.sh (tumour model)
+#
+# IHC_GPU must name the card to use, e.g. export IHC_GPU="$CUDA_VISIBLE_DEVICES"
+name: ihc-ml
+
+services:
+  ml:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.ml
+    image: ihc-ml:latest
+    # Host user, so prepared patches and runs are not owned by root.
+    user: "${IHC_UID:-1000}:${IHC_GID:-1000}"
+    working_dir: /workspace/backend
+    volumes:
+      # Unpacked IHC_slides.zip (IHC/*.mrxs + HER2match_scores.csv), read-only.
+      - ${IHC_SLIDES_DIR:-./IHC_slides}:/workspace/IHC_slides:ro
+      # HER2-IHC-40x (Nabi et al.): folder with her2-ihc-40x-wsi.zip, read-only.
+      - ${IHC_NABI_DIR:-./nabi}:/workspace/nabi:ro
+      # Tumour model for `ml external`, read-only.
+      - ./models:/workspace/models:ro
+      # Prepared patches (data/her2match_patches) and training runs.
+      - ./data:/workspace/data
+      - ./runs:/workspace/runs
+      # Configs from the checkout, so they can be edited without a rebuild.
+      - ./backend/ml/configs:/workspace/backend/ml/configs:ro
+      # Tumour annotations exported from the app (ml prepare-annotations).
+      - ./backend/ml/annotations:/workspace/backend/ml/annotations:ro
+      # Pretrained ImageNet weights, downloaded once.
+      - torch-cache:/cache/torch
+    # DataLoader workers pass batches through shared memory; Docker's 64 MB default is too small.
+    shm_size: "16gb"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              # One card, by UUID (`nvidia-smi -L`) or index. No default: on a shared
+              # server "all" or "0" would take somebody else's GPU.
+              device_ids: ["${IHC_GPU:?set IHC_GPU to your GPU UUID, see nvidia-smi -L}"]
+              capabilities: [gpu]
+
+volumes:
+  torch-cache:
