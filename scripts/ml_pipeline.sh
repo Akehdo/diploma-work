@@ -13,6 +13,8 @@ cd "$(dirname "$0")/.."
 
 export IHC_UID="${IHC_UID:-$(id -u)}"
 export IHC_GID="${IHC_GID:-$(id -g)}"
+# On the DGX the login shell already has the UUID of the user's card.
+export IHC_GPU="${IHC_GPU:-${CUDA_VISIBLE_DEVICES:?set IHC_GPU to your GPU UUID, see nvidia-smi -L}}"
 PREPARE_CONFIG="${PREPARE_CONFIG:-ml/configs/her2match.toml}"
 TRAIN_CONFIG="${TRAIN_CONFIG:-ml/configs/train_her2.toml}"
 PREPARE_WORKERS="${PREPARE_WORKERS:-8}"
