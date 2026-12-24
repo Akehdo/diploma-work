@@ -10,6 +10,7 @@ Commands:
     prepare-bcdata  BCData Ki-67 images and nucleus points (ml.prepare_bcdata)
     train-nuclei  train the nucleus detector for Ki-67 / ER / PR (ml.nuclei)
     allred-eval  ER / PR Allred score with the nucleus detector on the Ternopil fields (ml.allred)
+    nuclei-ink colours of clean Ki-67 / ER / PR staining, to leave out surgical ink (ml.nuclei_ink)
     mil        slide-level HER2 score by attention over patch features (ml.mil)
     mil-search compare encoders and training variants of the slide-level model (ml.mil_search)
     mil-labs   choose the encoder on slides of two labs, test it once (ml.mil_labs)
@@ -36,6 +37,7 @@ COMMANDS = {
     "prepare-bcdata": "ml.prepare_bcdata",
     "train-nuclei": "ml.nuclei",
     "allred-eval": "ml.allred",
+    "nuclei-ink": "ml.nuclei_ink",
     "mil": "ml.mil",
     "mil-search": "ml.mil_search",
     "mil-labs": "ml.mil_labs",
