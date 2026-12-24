@@ -65,22 +65,43 @@ export interface Roi extends RoiInput {
   updated_at: string;
 }
 
+/**
+ * her2: membrane score from patch classes; ki67: nuclei counted one by one;
+ * er / pr: the same nuclei graded by DAB intensity, scored by Allred.
+ */
+export type AnalysisKind = "her2" | "ki67" | "er" | "pr";
+
+/** ER / PR: Allred score (Allred et al., 1998). */
+export interface AllredScore {
+  /** PS 0-5 from the share of positive nuclei. */
+  proportion_score: number;
+  /** IS 0-3 from the median DAB density of the positive nuclei. */
+  intensity_score: number;
+  /** PS + IS, 0-8. */
+  total: number;
+  /** positive when total >= 3. */
+  status: "positive" | "negative";
+  median_dab?: number | null;
+  dab_thresholds?: number[] | null;
+}
+
 export type AnalysisStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
 
 /** Which patches the HER2 score was computed on. */
-export type ScoreBasis = "tumor" | "all" | "no_tumor";
+export type ScoreBasis = "tumor" | "all" | "no_tumor" | "attention";
 
 export interface AnalysisResult {
   model_version: string;
-  /** Predicted class name, e.g. "2+". */
+  /** HER2 class, e.g. "2+", the Ki-67 index, e.g. "23.4%", or the ER / PR Allred score, e.g. "7/8 (+)". */
   score: string;
-  /** Mean class probabilities over the counted patches. */
+  /** HER2: mean class probabilities over the counted patches; Ki-67, ER, PR: share of nuclei per class. */
   probabilities: Record<string, number>;
   /** Tissue patches in the ROI. */
   patch_count: number;
   /**
    * tumor: tumour patches only; all: every tissue patch (no tumour model);
-   * no_tumor: every tissue patch because the tumour model found none.
+   * no_tumor: every tissue patch because the tumour model found none;
+   * attention: ink-free patches weighted by the slide-level model.
    * null for old results scored by the highest mean probability.
    */
   basis: ScoreBasis | null;
@@ -88,8 +109,15 @@ export interface AnalysisResult {
   min_share: number | null;
   class_shares: Record<string, number> | null;
   counted_patches: number | null;
+  /** Patches left out because of surgical ink. */
+  ink_patches?: number | null;
   tumor_patches: number | null;
   tumor_model_version: string | null;
+  /** Ki-67: nuclei per class ("negative", "positive"); ER / PR: per intensity ("negative" .. "strong"). */
+  nuclei?: Record<string, number> | null;
+  /** Ki-67, ER, PR: positive / all counted nuclei. */
+  index?: number | null;
+  allred?: AllredScore | null;
 }
 
 export interface Analysis {
@@ -98,7 +126,7 @@ export interface Analysis {
   roi_id: string | null;
   roi_name: string;
   roi_version: number;
-  kind: "her2";
+  kind: AnalysisKind;
   status: AnalysisStatus;
   cancel_requested: boolean;
   patches_total: number | null;
@@ -133,4 +161,10 @@ export interface Heatmap {
   /** P(tumour) per cell, in the order of cells; null without a tumour model. */
   tumor?: number[] | null;
   tumor_threshold?: number | null;
+  /** Slide-level HER2 model: weight of each cell in the score, 1 for the heaviest. */
+  attention?: number[] | null;
+  /** "nuclei" for Ki-67, ER, PR: cells hold the share of nuclei per class. */
+  kind?: "patches" | "nuclei";
+  /** Ki-67, ER, PR: [x, y, class index] per detected nucleus, level-0 px. */
+  points?: number[][] | null;
 }

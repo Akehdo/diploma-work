@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  ATTENTION_COLOR,
   CLASS_COLORS,
   argmax,
+  classLabel,
+  isNuclearKind,
   cellColor,
   expectedScore,
   heatmapPlacement,
   heatmapScale,
   IGNORED_ALPHA,
+  nucleiScale,
   rampColor,
   renderHeatmapPixels,
   TUMOR_COLOR,
@@ -115,5 +119,54 @@ describe("tumour probabilities", () => {
 
   it("tumour mode is empty without a tumour model", () => {
     expect(renderHeatmapPixels(map, "tumor").data.every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe("Ki-67 nuclei", () => {
+  const nuclei: Heatmap = {
+    ...map,
+    kind: "nuclei",
+    classes: ["negative", "positive"],
+    cells: [[0, 0, 0.25, 0.75]],
+    points: [[17100, 42100, 1]],
+  };
+  it("canvas fits 4096 px and keeps level-0 pixels when the ROI is small", () => {
+    expect(nucleiScale(nuclei)).toBe(1);
+    expect(nucleiScale({ ...nuclei, cols: 100, rows: 10 })).toBeCloseTo(4096 / (100 * 512));
+  });
+  it("index map runs from the negative to the positive colour", () => {
+    expect(cellColor([1, 0], nuclei.classes, "score").slice(0, 3)).toEqual(CLASS_COLORS.negative);
+    expect(cellColor([0, 1], nuclei.classes, "score").slice(0, 3)).toEqual(CLASS_COLORS.positive);
+  });
+});
+
+describe("ER / PR intensity", () => {
+  const classes = ["negative", "weak", "moderate", "strong"];
+  it("H-score map runs from negative through weak and moderate to strong", () => {
+    expect(cellColor([1, 0, 0, 0], classes, "score").slice(0, 3)).toEqual(CLASS_COLORS.negative);
+    expect(cellColor([0, 0, 1, 0], classes, "score").slice(0, 3)).toEqual(CLASS_COLORS.moderate);
+    expect(cellColor([0, 0, 0, 1], classes, "score").slice(0, 3)).toEqual(CLASS_COLORS.strong);
+  });
+  it("names classes by marker", () => {
+    expect(classLabel("negative", "er")).toBe("ER−");
+    expect(classLabel("negative", "pr")).toBe("PR−");
+    expect(classLabel("strong", "pr")).toBe("сильн.");
+    expect(classLabel("strong", "pr", true)).toBe("сильные");
+    expect(classLabel("negative", "ki67")).toBe("Ki-67−");
+    expect(classLabel("2+", "her2")).toBe("2+");
+  });
+  it("treats Ki-67, ER and PR as nuclear markers", () => {
+    expect(["her2", "ki67", "er", "pr"].map((k) => isNuclearKind(k as never))).toEqual([false, true, true, true]);
+  });
+});
+
+describe("attention of the slide-level HER2 model", () => {
+  it("is one hue, stronger where the patch weighs more, and empty without weights", () => {
+    const px = renderHeatmapPixels({ ...map, attention: [0.1, 1] }, "attention");
+    const alphaAt = (col: number, row: number) => px.data[(row * px.width + col) * 4 + 3];
+    expect(Array.from(px.data.slice(0, 3))).toEqual(ATTENTION_COLOR);
+    expect(alphaAt(2, 1)).toBe(225);
+    expect(alphaAt(2, 1)).toBeGreaterThan(alphaAt(0, 0));
+    expect(renderHeatmapPixels(map, "attention").data.every((v) => v === 0)).toBe(true);
   });
 });

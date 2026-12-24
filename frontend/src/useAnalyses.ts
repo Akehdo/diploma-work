@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import type { Analysis } from "./types";
+import type { Analysis, AnalysisKind } from "./types";
 
 const POLL_MS = 1500;
 
@@ -47,7 +47,7 @@ export function useAnalyses(slideId: string, onError: (message: string) => void)
 
   return {
     analyses,
-    start: (roiId: string) => run(async () => upsert(await api.createAnalysis(roiId))),
+    start: (roiId: string, kind: AnalysisKind = "her2") => run(async () => upsert(await api.createAnalysis(roiId, kind))),
     cancel: (id: string) => run(async () => upsert(await api.cancelAnalysis(id))),
     remove: (id: string) =>
       run(async () => {

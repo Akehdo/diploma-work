@@ -190,10 +190,11 @@ button.danger, .danger { color: var(--danger); }
 .score { font-size: 15px; }
 .score strong { font-size: 20px; }
 .probs { list-style: none; margin: 0; padding: 0; font-size: 12px; }
-.probs li { display: grid; grid-template-columns: 24px 1fr 44px; align-items: center; gap: 6px; }
+.probs li { display: grid; grid-template-columns: 52px 1fr 44px; align-items: center; gap: 6px; }
 .probs-track { position: relative; height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
 .probs-threshold { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); opacity: 0.6; }
 .probs-fill { display: block; height: 100%; }
+.probs-name { white-space: nowrap; }
 .probs-value { text-align: right; font-variant-numeric: tabular-nums; }
 .heatmap-controls { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 6px; background: var(--bg); }
 .heatmap-controls label { display: flex; flex-direction: column; gap: 2px; }
@@ -217,3 +218,10 @@ button.danger, .danger { color: var(--danger); }
 }
 .roi-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .draft-badge { color: #b26a00; margin-right: 6px; }
+
+/* Ki-67 legend: nuclei are drawn as rings. */
+.legend-swatch.legend-ring {
+  background: transparent;
+  border: 2px solid;
+  border-radius: 50%;
+}

@@ -1,4 +1,4 @@
-import type { Analysis, Heatmap, LibraryEntry, Roi, RoiInput, Slide } from "./types";
+import type { Analysis, AnalysisKind, Heatmap, LibraryEntry, Roi, RoiInput, Slide } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -42,8 +42,8 @@ export const api = {
   updateRoi: (id: string, roi: RoiInput) => request<Roi>(`/api/rois/${id}`, json("PUT", roi)),
   deleteRoi: (id: string) => request<void>(`/api/rois/${id}`, { method: "DELETE" }),
 
-  createAnalysis: (roiId: string) =>
-    request<Analysis>(`/api/rois/${roiId}/analyses`, json("POST", { kind: "her2" })),
+  createAnalysis: (roiId: string, kind: AnalysisKind = "her2") =>
+    request<Analysis>(`/api/rois/${roiId}/analyses`, json("POST", { kind })),
   listAnalyses: (slideId: string) =>
     request<Analysis[]>(`/api/analyses?slide_id=${encodeURIComponent(slideId)}`),
   cancelAnalysis: (id: string) => request<Analysis>(`/api/analyses/${id}/cancel`, { method: "POST" }),

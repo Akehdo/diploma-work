@@ -384,6 +384,28 @@ export default function SlideViewer({ slideId }: { slideId: string }) {
                     HER2
                   </button>
                 )}
+                {roi.label === "analysis" && (
+                  <button
+                    className="link"
+                    disabled={analyses.some((a) => a.roi_id === roi.id && isActive(a))}
+                    onClick={() => start(roi.id, "ki67")}
+                    title="Посчитать Ki-67+ и Ki-67− ядра в этой ROI"
+                  >
+                    Ki-67
+                  </button>
+                )}
+                {roi.label === "analysis" &&
+                  (["er", "pr"] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      className="link"
+                      disabled={analyses.some((a) => a.roi_id === roi.id && isActive(a))}
+                      onClick={() => start(roi.id, kind)}
+                      title={`Оценить ${kind.toUpperCase()} по шкале Allred: доля и интенсивность окрашенных ядер`}
+                    >
+                      {kind.toUpperCase()}
+                    </button>
+                  ))}
                 {roi.review === "draft" && (
                   <button className="link" onClick={() => patchRoi(roi, { review: "verified" })} title="Разметка проверена">
                     Подтвердить
